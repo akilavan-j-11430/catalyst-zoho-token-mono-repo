@@ -12,7 +12,7 @@
     "verify": "turbo run build lint typecheck test:unit test:integration",
     "bundle": "turbo run bundle",
     "spawn:proxy": "turbo run bundle --filter=proxy && catalyst serve --only appsail:proxy",
-    "deploy": "turbo run bundle && catalyst deploy --only slate:web"
+    "deploy": "turbo run bundle && catalyst deploy --only appsail:server"
   },
   "packageManager": "pnpm@10.28.1",
   "license": "ISC",

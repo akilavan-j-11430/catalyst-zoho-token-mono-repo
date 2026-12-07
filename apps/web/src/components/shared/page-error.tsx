@@ -1,52 +1,32 @@
-"use client";
-
 import { RotateCw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Card,
-  CardContent,
   CardDescription,
   CardFooter,
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
 
-interface PageErrorProps {
-  /** What the page threw. An error from the server arrives with only a digest - Next never
-   *  sends its message to the browser - so the message is not shown. */
-  error: unknown;
-  retry: () => void;
-}
-
-function digestOf(error: unknown): string | undefined {
-  return error instanceof Error && "digest" in error && typeof error.digest === "string"
-    ? error.digest
-    : undefined;
-}
-
-/** Shown in place of a page that failed to render, by `app/error.tsx` and
- *  `app/global-error.tsx`. The reference is the digest `instrumentation.ts` logs it under. */
-export function PageError({ error, retry }: PageErrorProps) {
-  const digest = digestOf(error);
+/**
+ * Shown by the router in place of whatever page or layout threw - a read that failed, a path
+ * no route serves. The error itself is never shown: a server failure reaches the browser as
+ * a generic message, and apps/server has already logged the real one. Trying again reloads
+ * the page, so every read starts over.
+ */
+export function PageError() {
   return (
     <main className="flex flex-1 items-center justify-center px-6 py-12">
+      <title>Something went wrong | Catalyst App</title>
       <Card className="w-full max-w-md">
         <CardHeader>
           <CardTitle>Something went wrong</CardTitle>
           <CardDescription>
-            This page could not load. Try again, and if it keeps failing, share the reference
-            below.
+            This page could not load. Try again, and if it keeps failing, contact support.
           </CardDescription>
         </CardHeader>
-        {digest && (
-          <CardContent>
-            <p className="text-sm text-muted-foreground">
-              Reference: <code className="font-mono">{digest}</code>
-            </p>
-          </CardContent>
-        )}
         <CardFooter>
-          <Button variant="outline" onClick={() => retry()}>
+          <Button variant="outline" onClick={() => window.location.reload()}>
             <RotateCw aria-hidden />
             Try again
           </Button>

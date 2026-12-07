@@ -28,12 +28,20 @@ app.get("/__common/env", (_req, res) => {
   res.json(commonEnv);
 });
 
+// apps/server's dev server. Ahead of webProxy, which takes every other path.
+const serverProxy = createProxyMiddleware({
+  target: "http://localhost:8000",
+  changeOrigin: true,
+  pathFilter: "/api",
+});
+
 const webProxy = createProxyMiddleware({
   target: "http://localhost:4000",
   changeOrigin: true,
   ws: true,
 });
 
+app.use(serverProxy);
 app.use(webProxy);
 
 const server = app.listen(PORT, () => {

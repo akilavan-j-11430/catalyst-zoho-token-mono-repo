@@ -1,6 +1,4 @@
-"use client";
-
-import { useTransition } from "react";
+import { useMutation } from "@tanstack/react-query";
 import {
   useForm,
   type FieldErrors,
@@ -9,7 +7,7 @@ import {
 } from "react-hook-form";
 import { toast } from "sonner";
 import type { NewUser } from "@repo/types/user";
-import { registerUser } from "@/app/(auth)/sign-up/register-user";
+import { ServerApi, type RegisterResult } from "@/api/server-api";
 import { FormField } from "@/components/shared/form-field";
 import { Button } from "@/components/ui/button";
 import { Loader } from "@/components/shared/loader";
@@ -24,8 +22,8 @@ function invalid(message: string): { type: string; message: string } {
 }
 
 /**
- * These rules are for the person typing. `registerUser` validates the same input again on the
- * server and is the one that decides - a browser can always be skipped.
+ * These rules are for the person typing. `POST /api/users` validates the same input again on
+ * the server and is the one that decides - a browser can always be skipped.
  */
 const resolveSignUp: Resolver<NewUser> = (
   values,
@@ -64,38 +62,35 @@ export function SignUpForm() {
     setError,
     formState: { errors },
   } = useForm<NewUser>({ resolver: resolveSignUp, defaultValues: EMPTY });
-  const [isPending, startTransition] = useTransition();
-
-  function submit(user: NewUser): void {
-    startTransition(async () => {
-      try {
-        const result = await registerUser(user);
-        if (!result.ok) {
-          // The server's own check, on a field the browser's rules let through.
-          if (result.field in EMPTY) {
-            setError(result.field as keyof NewUser, { message: result.problem });
-          } else {
-            toast.error(result.problem);
-          }
-          return;
+  const registration = useMutation({
+    mutationFn: (user: NewUser) => ServerApi.registerUser(user),
+    onSuccess: (result: RegisterResult) => {
+      if (!result.ok) {
+        // The server's own check, on a field the browser's rules let through.
+        if (result.field in EMPTY) {
+          setError(result.field as keyof NewUser, { message: result.problem });
+        } else {
+          toast.error(result.problem);
         }
-        toast.success("Check your email", {
-          description: `We sent a confirmation link to ${result.registered.emailId}. Open it to set your password and finish signing up.`,
-        });
-        reset(EMPTY);
-      } catch {
-        toast.error("Your account could not be created. Please try again.");
+        return;
       }
-    });
-  }
+      toast.success("Check your email", {
+        description: `We sent a confirmation link to ${result.registered.emailId}. Open it to set your password and finish signing up.`,
+      });
+      reset(EMPTY);
+    },
+    onError: () => {
+      toast.error("Your account could not be created. Please try again.");
+    },
+  });
 
-  if (isPending) {
+  if (registration.isPending) {
     return <Loader label="Creating your account" />;
   }
 
   return (
     <form
-      onSubmit={handleSubmit(submit)}
+      onSubmit={handleSubmit((user) => registration.mutate(user))}
       noValidate
       autoComplete="off"
     >

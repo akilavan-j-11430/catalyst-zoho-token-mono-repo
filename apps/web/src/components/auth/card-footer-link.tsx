@@ -1,4 +1,4 @@
-import Link from "next/link";
+import { Link } from "react-router";
 import { Button } from "@/components/ui/button";
 import { CardFooter } from "@/components/ui/card";
 
@@ -14,7 +14,7 @@ export function CardFooterLink({ prompt, href, label }: CardFooterLinkProps) {
     <CardFooter className="justify-center gap-1 text-sm text-muted-foreground">
       {prompt}
       <Button asChild variant="link" className="h-auto p-0 align-baseline">
-        <Link href={href}>{label}</Link>
+        <Link to={href}>{label}</Link>
       </Button>
     </CardFooter>
   );

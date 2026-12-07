@@ -1,11 +1,12 @@
 # packages/
 
-Shared code for the monorepo. All thirteen are private and consumed as `"workspace:*"`.
+Shared code for the monorepo. All fourteen are private and consumed as `"workspace:*"`.
 
 | Package | Holds |
 |---|---|
 | `@repo/case-conversion` | `CamelCase` - renames a vendor's snake_case/kebab-case keys, for `catalyst-node`; framework-free, so `apps/web` may use it too |
-| `@repo/types` | Shapes two workspaces use - `user` for the user shapes, `http` for the HTTP response `HttpClient` returns |
+| `@repo/types` | Shapes two workspaces use - `user` for the user shapes, `session` for the signed-in check, `api-response` for the envelope `apps/server` answers with, `http` for the HTTP response `HttpClient` returns |
+| `@repo/routing` | `ServerPath` - every path `apps/server` serves, read by its routers and by the web app's calls to them; framework-free |
 | `@repo/http-client` | `HttpClient` - every call to a service outside this repo. Framework-free and browser-safe: it reads nothing ambient, and the caller passes in what a call carries |
 | `@repo/catalyst-node` | `CatalystSession` and the Catalyst wrappers (`table`, `bucket`, `cache`, `job`, `zcql`, `user-management`) - every Catalyst SDK call, on the server - and `resources.ts`, every Catalyst resource handle (`zohoConnectionTable`, `zohoConnectionCache`) |
 | `@repo/env` | `defineEnv` - reads one app's declared environment variables; throws `MissingEnvVariableError` for an unset one |
@@ -20,7 +21,7 @@ Shared code for the monorepo. All thirteen are private and consumed as `"workspa
 
 ## Import paths
 
-`@repo/types`, `@repo/case-conversion`, `@repo/http-client`, `@repo/catalyst-node`, `@repo/env`, `@repo/async-context`, `@repo/logger`, `@repo/repositories` and `@repo/zoho-token` expose **subpaths**, not a barrel. The `exports`
+`@repo/types`, `@repo/routing`, `@repo/case-conversion`, `@repo/http-client`, `@repo/catalyst-node`, `@repo/env`, `@repo/async-context`, `@repo/logger`, `@repo/repositories` and `@repo/zoho-token` expose **subpaths**, not a barrel. The `exports`
 block maps `./*` onto `./dist/*.js` + `./dist/*.d.ts`, so the import path mirrors the
 path under `src/`:
 

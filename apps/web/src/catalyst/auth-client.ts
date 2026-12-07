@@ -4,8 +4,8 @@ import { AppUrl } from "@/lib/app-url";
 /**
  * Facade: everything this app asks of the Catalyst web SDK - showing the sign-in form and
  * signing out. The only code in the browser that reaches it, and the SDK's objects never leave
- * it: callers pass paths and get nothing of the SDK's back. Who is signed in is read on the
- * server, by the page that shows them.
+ * it: callers pass paths and get nothing of the SDK's back. Who is signed in is asked of
+ * apps/server (`ServerApi.session`), never of the SDK.
  */
 export class AuthClient {
   private static pendingSession: Promise<Authentication> | null = null;
@@ -35,8 +35,7 @@ export class AuthClient {
   }
 
   /**
-   * The SDK reads `document` when its module is evaluated, which would crash the server
-   * prerender of any component importing it, so it is pulled in on first use instead.
+   * The SDK is pulled in on first use, so only the pages that sign in or out load it.
    * Holding the promise also makes `init` happen once - the SDK's own credential fetch
    * clears its in-flight promise in a `finally`, so concurrent callers each re-request.
    */

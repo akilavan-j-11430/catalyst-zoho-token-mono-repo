@@ -1,5 +1,3 @@
-"use client";
-
 import { useEffect, useRef, useState } from "react";
 import { AuthClient } from "@/catalyst/auth-client";
 import { Loader } from "@/components/shared/loader";

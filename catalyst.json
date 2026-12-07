@@ -1,4 +1,6 @@
 {
-  "appsail": [{ "source": "appsails/proxy", "name": "proxy" }],
-  "slate": [{ "name": "web", "source": "slate/web" }]
+  "appsail": [
+    { "source": "appsails/proxy", "name": "proxy" },
+    { "source": "appsails/server", "name": "server" }
+  ]
 }

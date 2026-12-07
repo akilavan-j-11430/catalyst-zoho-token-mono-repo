@@ -1437,7 +1437,7 @@
  * Keep them in step by hand.
  *
  * The font is declared here for the same reason, and comes from Google's CDN
- * rather than /public. `next/font` self-hosts Geist under a per-build hashed
+ * rather than /public. Vite emits the app's Geist under a per-build hashed
  * filename nothing outside the bundle can name, and a copy served from /public
  * would be fetched cross-origin by this sheet - which `@font-face` always does
  * with CORS, and /public sends no Access-Control-Allow-Origin. fonts.gstatic.com

@@ -1,5 +1,3 @@
-"use client";
-
 import { LogOut } from "lucide-react";
 import type { CurrentUser } from "@repo/types/user";
 import { AuthClient } from "@/catalyst/auth-client";
@@ -11,7 +9,7 @@ function displayName(user: CurrentUser): string {
   return full === "" ? user.emailId : full;
 }
 
-/** The signed-in user, read by the page on the server, with a sign-out button. */
+/** The signed-in user, read by the page, with a sign-out button. */
 export function SignedInAccount({ user }: { user: CurrentUser }) {
   return (
     <div className="space-y-6">

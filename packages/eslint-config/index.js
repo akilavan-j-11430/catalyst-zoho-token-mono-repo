@@ -98,9 +98,6 @@ const camelCaseNaming = [
   { selector: "typeProperty", modifiers: ["requiresQuotes"], format: null },
 ];
 
-/** The naming rule, for a workspace whose config is not built on this one (apps/web). */
-export const camelCaseNamingRule = { "@typescript-eslint/naming-convention": camelCaseNaming };
-
 /** Turns the camelCase rule off for the given files, so names a vendor defines keep its
  *  spelling - `email_id`, `ROWID`, `AUTH_REDIRECT_URL`. Meant for the vendor seams, where the
  *  wire shape is read before it is mapped, and for a test whose input is such a name.
@@ -137,13 +134,12 @@ export function allowTestTooling(files) {
  * Rejects every test-like file. A workspace that runs Vitest re-allows the folders its scripts
  * run with `allowTestsIn(["unit", ...])`; anything else - a `.spec.ts`, a `.test.mts`, one
  * under src/, any test in a workspace with no runner - would silently never run, and under
- * src/ it would also be compiled into dist/. Exported for apps/web, whose config is built on
- * Next's rather than this one.
+ * src/ it would also be compiled into dist/.
  *
  * It rides on `no-restricted-syntax`, and one rule per file wins in flat config: a later
  * block that sets that rule for test files would replace this one, so compose it here.
  */
-export const testFileBan = {
+const testFileBan = {
   files: ["**/*.{test,spec}.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
   rules: {
     "no-restricted-syntax": [
@@ -172,15 +168,8 @@ export function allowTestsIn(kinds) {
   };
 }
 
-/** Every import ban - the Catalyst SDK, the HTTP clients, the test tooling - for apps/web,
- *  whose config is built on Next's. Its Catalyst seam re-allows the SDK with allowCatalystSdk. */
-export const webImportBan = {
-  files: ["src/**/*.{ts,tsx,mts,cts}"],
-  rules: { "no-restricted-imports": restrictedImports() },
-};
-
 export default tseslint.config(
-  { ignores: ["dist/**", "appsails/**", ".next/**"] },
+  { ignores: ["dist/**", "appsails/**"] },
   js.configs.recommended,
   ...tseslint.configs.recommended,
   {

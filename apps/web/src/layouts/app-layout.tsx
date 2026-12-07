@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import { Navigate, Outlet } from "react-router";
+import { WebPath } from "@repo/routing/web-path";
 import { useSession } from "@/api/use-session";
 import { Loader } from "@/components/shared/loader";
-import { WebPath } from "@/web-path";
 
 /**
  * Every page that needs a signed-in user; /sign-in and /sign-up sit under `AuthLayout`. It

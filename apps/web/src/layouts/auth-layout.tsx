@@ -1,7 +1,7 @@
 import { Navigate, Outlet } from "react-router";
+import { WebPath } from "@repo/routing/web-path";
 import { useSession } from "@/api/use-session";
 import { Card } from "@/components/ui/card";
-import { WebPath } from "@/web-path";
 
 /** The signed-out pages, in one narrow card. A visitor who is already signed in goes home. */
 export function AuthLayout() {

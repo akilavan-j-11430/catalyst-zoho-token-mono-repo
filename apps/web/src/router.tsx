@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import { createBrowserRouter, Outlet } from "react-router";
+import { WebPath } from "@repo/routing/web-path";
 import { Loader } from "@/components/shared/loader";
 import { PageError } from "@/components/shared/page-error";
 import { AppLayout } from "@/layouts/app-layout";
@@ -7,7 +8,6 @@ import { AuthLayout } from "@/layouts/auth-layout";
 import { HomePage } from "@/pages/home-page";
 import { SignInPage } from "@/pages/sign-in-page";
 import { SignUpPage } from "@/pages/sign-up-page";
-import { WebPath } from "@/web-path";
 
 /**
  * Every page, under the layout that decides who may see it: `AppLayout` for a signed-in

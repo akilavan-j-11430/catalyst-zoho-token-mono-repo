@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
+import { WebPath } from "@repo/routing/web-path";
 import { AuthClient } from "@/catalyst/auth-client";
 import { Loader } from "@/components/shared/loader";
 import { Alert, AlertDescription } from "@/components/ui/alert";
-import { WebPath } from "@/web-path";
 
 const CONTAINER_ID = "catalyst-signin";
 const IFRAME_ID = "iam_iframe";

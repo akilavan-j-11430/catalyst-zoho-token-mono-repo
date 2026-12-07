@@ -1,7 +1,7 @@
+import { WebPath } from "@repo/routing/web-path";
 import { SignUpForm } from "@/components/auth/sign-up-form";
 import { CardFooterLink } from "@/components/auth/card-footer-link";
 import { CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { WebPath } from "@/web-path";
 
 export function SignUpPage() {
   return (

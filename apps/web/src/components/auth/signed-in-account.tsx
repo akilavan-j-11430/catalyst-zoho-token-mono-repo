@@ -1,8 +1,8 @@
 import { LogOut } from "lucide-react";
 import type { CurrentUser } from "@repo/types/user";
+import { WebPath } from "@repo/routing/web-path";
 import { AuthClient } from "@/catalyst/auth-client";
 import { Button } from "@/components/ui/button";
-import { WebPath } from "@/web-path";
 
 function displayName(user: CurrentUser): string {
   const full = [user.firstName, user.lastName].filter(Boolean).join(" ");

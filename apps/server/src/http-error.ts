@@ -21,4 +21,8 @@ export class HttpError extends Error {
   static NotFound(message: string): HttpError {
     return new HttpError(404, "NOT_FOUND", message);
   }
+
+  static Conflict(message: string): HttpError {
+    return new HttpError(409, "CONFLICT", message);
+  }
 }

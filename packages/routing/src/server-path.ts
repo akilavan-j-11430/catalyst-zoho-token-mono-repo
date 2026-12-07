@@ -7,6 +7,8 @@ export const ServerPath = {
   Session: "/session",
   Me: "/me",
   Users: "/users",
+  ZohoConnection: "/zoho-connection",
+  Consent: "/consent",
 } as const;
 
 export type ServerPath = (typeof ServerPath)[keyof typeof ServerPath];

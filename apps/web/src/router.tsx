@@ -8,6 +8,7 @@ import { AuthLayout } from "@/layouts/auth-layout";
 import { HomePage } from "@/pages/home-page";
 import { SignInPage } from "@/pages/sign-in-page";
 import { SignUpPage } from "@/pages/sign-up-page";
+import { ZohoTokenCallbackPage } from "@/pages/zoho-token-callback-page";
 
 /**
  * Every page, under the layout that decides who may see it: `AppLayout` for a signed-in
@@ -25,7 +26,10 @@ export const router = createBrowserRouter([
     children: [
       {
         element: <AppLayout />,
-        children: [{ path: WebPath.Home, element: <HomePage /> }],
+        children: [
+          { path: WebPath.Home, element: <HomePage /> },
+          { path: WebPath.ZohoTokenCallback, element: <ZohoTokenCallbackPage /> },
+        ],
       },
       {
         element: <AuthLayout />,

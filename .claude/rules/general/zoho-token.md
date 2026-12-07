@@ -14,7 +14,7 @@ declares Catalyst resources. It lives in the app rather than in `@repo/zoho-toke
 its credentials are the app's env keys:
 
 ```ts
-// apps/web/src/zoho-connections.ts
+// apps/server/src/zoho-connections.ts
 export class ZohoConnections {
   private static signedInUser: ZohoConnection | undefined;
 
@@ -32,8 +32,8 @@ export class ZohoConnections {
 }
 ```
 
-It is built on first use, not at module scope: `next build` loads every page module and has
-no Zoho keys, so a `const` built at import would fail the build. Call
+It is built on first use, not at module scope, so the server starts - and its tests run -
+without the Zoho keys until a route needs them. Call
 `ZohoConnections.user()` wherever a token is needed, and never `ZohoConnection.create`
 anywhere else. A second connection for the same client would still share the caches, but it
 would split what the app asks of Zoho across two places.
@@ -73,7 +73,7 @@ A `GrantSource` decides whose grant a call uses. The connection's default comes 
 
 | Grant | Use when | Reference id | Reads its refresh token with |
 |---|---|---|---|
-| `currentUserGrant` | a page or action with a signed-in user | the caller, looked up once per execution | `ZohoConnectionRepository.findRefreshToken` - User |
+| `currentUserGrant` | a route with a signed-in user | the caller, looked up once per execution | `ZohoConnectionRepository.findRefreshToken` - User |
 | `userSpecificGrant(id)` | a job, or any execution acting for a named user | `id`, checked to be numeric | `ZohoConnectionRepository.findRefreshTokenForJob` - Admin |
 
 `userSpecificGrant` reads as Admin because a job has no user to read as. That is safe only
@@ -85,10 +85,10 @@ read with User. Deleting a grant Zoho rejected can happen inside a job too, so t
 Admin.
 
 Both scopes have to be set before the connection runs. Catalyst starts empty for every
-execution, so a page or Server Action that uses a connection lists
-`[CatalystScope.User, CatalystScope.Admin]` in `withCatalystPage` / `withCatalystFn` - User
-for the caller and their row, Admin for Catalyst Cache (admin-only) and that delete. The
-home page and the three Zoho actions all do.
+execution, so a route that uses a connection lists
+`initCatalystScopes([CatalystScope.User, CatalystScope.Admin])` - User for the caller and their
+row, Admin for Catalyst Cache (admin-only) and that delete. `zohoConnectionRouter`
+(`apps/server/src/routes/zoho-connection.ts`) sets both for every route it serves.
 
 The `ZohoConnection` table is read and written only through `ZohoConnectionRepository`
 (`@repo/repositories/zoho-connection-repository`), the one file that names its columns. Its
@@ -118,17 +118,17 @@ user.
 
 Everything a connection throws is a `ZohoAuthError`
 (`@repo/zoho-token/zoho-auth-error`), carrying a `ZohoAuthErrorCode` or Zoho's own error
-string. Letting it throw from a page or Server Action shows the error page, which is right
-for `invalid_client` or an unreachable accounts server. Catch it only to map a code the user
-can fix, and return it as the action's `{ ok: false, problem }` - Next shows the browser
-only a digest of a thrown error:
+string. Letting it throw from a route answers a 500, which is right for `invalid_client` or
+an unreachable accounts server - `errorHandler` logs it and the browser sees only
+`"Something went wrong."`. Catch it only to map a code the user can fix onto an `HttpError`,
+whose message the browser does see:
 
 ```ts
 try {
   await ZohoConnections.user().getToken();
 } catch (error) {
   if (error instanceof ZohoAuthError && error.code === ZohoAuthErrorCode.NotConnected) {
-    return { ok: false, problem: "Connect your Zoho account first." };
+    throw HttpError.Conflict("Connect your Zoho account first.");
   }
   throw error;
 }
@@ -139,24 +139,28 @@ below.
 
 ## The consent flow
 
-Every step that needs the signed-in user runs in a Server Action, so it carries the
-request's Catalyst headers. Zoho's redirect is a plain navigation to a page:
+Every step that needs the signed-in user is a call to `apps/server` under
+`/api/zoho-connection`, so it carries the request's Catalyst headers. Zoho's redirect is a
+plain navigation to a page of the web app:
 
 | Step | Who | What |
 |---|---|---|
-| 1 | home page | `connectZoho` (`app/(app)/connect-zoho.ts`) answers `{ ok: true, consentUrl }`, or `{ ok: false }` for a connected user |
+| 1 | home page | `POST /api/zoho-connection/consent` (`ServerApi.startZohoConsent`) answers `{ consentUrl }`, or 409 for a connected user |
 | 2 | browser | goes to `consentUrl`, Zoho's consent screen |
 | 3 | Zoho | sends the browser to the `/zoho-token/callback?code&state` page |
-| 4 | callback page | calls `completeZohoConsent` (`app/(app)/zoho-token/callback/complete-zoho-consent.ts`), which stores the grant and revalidates the home page, then goes home |
+| 4 | callback page | `POST /api/zoho-connection` (`ServerApi.completeZohoConsent`) stores the grant, or answers 400 when the user must connect again; the page then goes home |
 
-The redirect uri is `WebPath.ZohoTokenCallback` on the Server Action request's `Origin`
-(`RequestUrl.absolute`), so steps 1 and 4 send the same url and no key configures it. The
-Zoho client's Authorized Redirect URI must be exactly that url, once per origin the app
-runs on - locally the one `catalyst serve` prints, and the Slate domain.
+`GET /api/zoho-connection` answers `{ isConnected }` for the home page, and
+`DELETE /api/zoho-connection` disconnects.
 
-Do not store the grant while the callback page renders. A render can run more than once - a
-prefetch, a refresh - and a grant code is single-use at Zoho, so the page hands the code to
-an action, once per mount.
+The redirect uri is `WebPath.ZohoTokenCallback` (`@repo/routing/web-path`) on the POST's
+`Origin`, so steps 1 and 4 send the same url and no key configures it. The Zoho client's
+Authorized Redirect URI must be exactly that url, once per origin the app runs on - locally
+the one `catalyst serve` prints, and the AppSail's domain.
+
+Do not store the grant while the callback page renders. A render can run more than once, and
+a grant code is single-use at Zoho, so the page posts the code from an effect, once per
+mount.
 
 ## The connection's lifecycle
 
@@ -165,7 +169,7 @@ an action, once per mount.
 | not connected | no row | `false` |
 | connected | the callback stored a row | `true` |
 | rejected by Zoho | the user or an admin revoked it, or Zoho pruned it (a user keeps about 20 refresh tokens per client) | `true` until the next mint, which answers `invalid_code`, deletes the row and throws `NotConnected` |
-| disconnected | `disconnectZoho` revokes at Zoho and deletes the row, after the user confirms | `false` |
+| disconnected | `DELETE /api/zoho-connection` revokes at Zoho and deletes the row, after the user confirms | `false` |
 
 A grant Zoho has rejected recovers itself: `getToken` deletes it on the first failed mint,
 so the following connect asks for consent again. Do not catch `invalid_code` around
@@ -211,4 +215,4 @@ expires, which is at most an hour, and may report `isConnected` from its cached 
 until its next mint is rejected.
 
 A user who denies consent comes back to the callback page with `error` and no code. The
-page tells them so and goes home without calling the action, so nothing is stored.
+page tells them so and goes home without calling the server, so nothing is stored.

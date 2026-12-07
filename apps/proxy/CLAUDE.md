@@ -3,10 +3,10 @@
 Reverse proxy that gives local development a single origin. Runs as the Catalyst
 AppSail named `proxy`, and is the only service the browser talks to directly.
 
-**This app is never deployed.** It exists for local development only. The cloud has no
-equivalent: there the web app reads and writes on its own server (see the root
+**This app is never deployed.** It exists for local development only. In the cloud the
+server AppSail does its job, serving the web app and its API from one domain (see the root
 `.claude/CLAUDE.md`). It is declared in `catalyst.json` so `catalyst serve` can run it;
-`pnpm run deploy` ships only `slate:web`. Do not add it to the deploy list.
+`pnpm run deploy` ships only `appsail:server`. Do not add it to the deploy list.
 
 Port: `X_ZOHO_CATALYST_LISTEN_PORT` when the CLI injects it (4600 in practice), else
 **3000** as a standalone fallback. Under `catalyst serve` the CLI fronts it on a
@@ -15,11 +15,15 @@ the entry point, not 3000.
 
 ## Routing
 
-`src/index.ts` answers `/__common/env` itself (below), then
-registers one `http-proxy-middleware` instance, `webProxy`, which sends every other path to
-`http://localhost:4000` - `apps/web` (Next.js). It sets `changeOrigin: true` and
-`ws: true` for HMR, and the `server.on("upgrade")` handler hands every WebSocket upgrade to
-it. There is no path rewriting.
+`src/index.ts` answers `/__common/env` itself (below), then registers two
+`http-proxy-middleware` instances, in order:
+
+- `serverProxy` sends `/api` to `http://localhost:8000` - `apps/server` under `tsx watch`.
+- `webProxy` sends every other path to `http://localhost:4000` - `apps/web`'s Vite dev
+  server. It sets `ws: true` for HMR, and the `server.on("upgrade")` handler hands every
+  WebSocket upgrade to it.
+
+Both set `changeOrigin: true`. There is no path rewriting.
 
 An app added later that serves HTTP - an API app, a function's dev server - gets its own
 instance for its prefix, registered before `webProxy`, which takes every other path.
@@ -30,9 +34,9 @@ instance for its prefix, registered before `webProxy`, which takes every other p
 `app-config.json` sets `catalyst_auth: true` with `login_redirect: "/"`. It gates no page:
 `catalyst serve` reads it to pass Catalyst's own sign-in paths (`/accounts`, `/oauthorize`)
 and the web SDK's requests through to Catalyst, and to send a signed-in browser to `/`. The
-sign-in widget and sign-out need that locally, so keep it. Who sees which page is the web
-app's own `src/proxy.ts`, and each page, action or route guards its data by naming the scopes
-it reads.
+sign-in widget and sign-out need that locally, so keep it. The server AppSail sets the same,
+so deployed behaves alike. Who sees which page is the web app's layouts, which read
+`GET /api/session`, and each server route guards its data by naming the scopes it reads.
 
 ## Running
 
@@ -40,7 +44,7 @@ There is no `dev` script - the proxy runs from bundled output through the Cataly
 From the repo root:
 
 ```bash
-pnpm dev      # everything: this proxy via catalyst serve, plus web and the package watchers
+pnpm dev      # everything: this proxy via catalyst serve, plus server, web and the package watchers
 pnpm spawn:proxy    # this proxy alone
 ```
 
@@ -61,8 +65,8 @@ log nothing else from the environment.
 
 Because it serves the bundle, **edits to `src/` require a re-bundle** to take effect.
 
-Running `node appsails/proxy/index.js` by hand serves the pages but breaks every Catalyst
-read: the Catalyst SDK parses project details off request headers, and only
+Running `node appsails/proxy/index.js` by hand serves the pages but breaks every call to
+`/api`: the Catalyst SDK parses project details off request headers, and only
 `catalyst serve` injects them, so each fails with `app/invalid_project_details`.
 
 ## Build output

@@ -1,6 +1,6 @@
 ---
 name: add-aio-fn
-description: Add a Catalyst Advanced I/O function to this repo - an exported Express app with its workspace, catalyst-config.json, bundle, catalyst.json and deploy entries, dev server and proxy route. Use when an HTTP API should deploy apart from the web app, each request under 30 s, or when asked to create an Advanced I/O function.
+description: Add a Catalyst Advanced I/O function to this repo - an exported Express app with its workspace, catalyst-config.json, bundle, catalyst.json and deploy entries, dev server and proxy route. Use when an HTTP API should deploy apart from apps/server, each request under 30 s, or when asked to create an Advanced I/O function.
 ---
 
 # Add an Advanced I/O function
@@ -11,9 +11,10 @@ describes. It is exported and never listens. What differs from any other Express
 
 1. **Agree it with the user.** It is a new deployable, so settle these first:
    - its name, for what it serves (`billing`)
-   - who calls it from outside the web app, and why not an AppSail - "No API app until one
-     is needed" in `.claude/rules/node-api/code-placement.md`
-   - whether the web app calls it
+   - who calls it, and why neither `apps/server` nor an AppSail will do - "`apps/server`,
+     and a second API app only when one is needed" in
+     `.claude/rules/node-api/code-placement.md`
+   - whether the web app needs it
 2. **Read `.claude/skills/deployable-steps.md` and `.claude/skills/function-steps.md`**,
    then follow them with `--type aio`.
 3. **Write the app**, following `express-app.md` and `advanced-io-function.md`:
@@ -28,8 +29,9 @@ describes. It is exported and never listens. What differs from any other Express
 4. **Add its paths** in `src/<name>-path.ts` (`.claude/rules/general/routing.md`). Then add
    a proxy route for its prefix, and a `dev` script that runs `tsx watch` on
    `src/dev-server.ts`.
-5. **If the web app calls it**, follow "When the web app calls it" in
-   `deployable-steps.md`. That covers its URL key and how the call is authenticated.
+5. **If the web app needs it**, `apps/server` calls it from a route - follow "When the web
+   app calls it" in `deployable-steps.md`. That covers its URL key and how the call is
+   authenticated.
 6. **Guard each route** that needs a signed-in caller with
    `initCatalystScopes([CatalystScope.User])`. Its Security Rule starts at `optional`, so
    the URL is public.

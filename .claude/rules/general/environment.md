@@ -5,17 +5,16 @@
 reads in its own `src/env.ts` and exports the handle:
 
 ```ts
-// apps/web/src/env.ts
-import "server-only";
+// apps/server/src/env.ts
 import { defineEnv } from "@repo/env/define-env";
 
-type WebEnv = {
+type ServerEnv = {
   /** Timezone for log timestamps. Falls back to the logger's own default. */
   TZ: string;
   // ... and one entry per Zoho OAuth key; see the real file for the full list.
 };
 
-export const env = defineEnv<WebEnv>();
+export const env = defineEnv<ServerEnv>();
 ```
 
 Two apps never share a key list, because two deployables are configured separately. The
@@ -37,8 +36,7 @@ blank fails the same way an absent one does.
 
 ## A Catalyst file never names an environment variable
 
-Not `apps/*/app-config.json`, not `catalyst.json`, not
-`apps/web/.catalyst/slate-config.toml`, not `.catalystrc`.
+Not `apps/*/app-config.json`, not `catalyst.json`, not `.catalystrc`.
 
 `app-config.json` is committed, so a value written there is a value committed to the
 repository. `.env` is gitignored and is the only place a value lives; `.env.example` is
@@ -66,15 +64,15 @@ static async register(registration: {
   redirectUrl: string;
 }): Promise<RegisteredUser>
 
-// apps/web/src/app/(auth)/sign-up/register-user.ts
+// apps/server/src/routes/user.ts
 const registered = await UserManagement.register({
   user,
-  redirectUrl: await redirectUrl(),
+  redirectUrl: new URL(ServerPath.Root, origin).toString(),
 });
 ```
 
-Sign-up's redirect is not a key: the Server Action takes it from the request's own origin.
-Were it one, the action would read it through its own `env`. It is the same rule as
+Sign-up's redirect is not a key: the route takes it from the request's `Origin` header. Were
+it one, the route would read it through its app's own `env`. It is the same rule as
 `.claude/rules/general/catalyst-sdk.md` - a wrapper takes and returns plain values - and it is
 what makes the failure land in the caller, which is what the variable configures.
 
@@ -97,8 +95,8 @@ Then set it in the Catalyst Console before the next deploy that needs it.
 
 ## The platform-injected reads
 
-The platform injects these itself - Catalyst, or Next for `NEXT_RUNTIME` - and they are
-read before any app template is in play. They stay as they are:
+Catalyst injects these itself, and they are read before any app template is in play. They
+stay as they are:
 
 - an AppSail's `src/index.ts` - `X_ZOHO_CATALYST_LISTEN_PORT`, `PORT`, the port to listen on
 - `packages/logger/src/catalyst-log-output.ts` - `X_ZOHO_SPARKLET_LOG_FD`, the log collector
@@ -127,28 +125,26 @@ The SDK reads five keys of its own when it loads: `X_ZOHO_CATALYST_IS_LOCAL`,
 - **`pnpm dev` hands them to everything turbo starts.** `scripts/dev.mjs` starts
   `catalyst serve`, asks each port from 3000 to 3100 for that path until the proxy answers,
   then starts `turbo run dev` with the keys in its environment, and `globalPassThroughEnv`
-  passes them to every task - the web app, an AppSail's or a function's dev server. A dev
-  server started any other way has none of them.
-- **Local only.** They exist for local development. None is set in the Console, for Slate,
-  an AppSail or a function.
+  passes them to every task - `apps/server`, another AppSail's or a function's dev server.
+  A dev server started any other way has none of them.
+- **Local only.** They exist for local development. None is set in the Console, for an
+  AppSail or a function.
 
-## `apps/web` reads its keys on the server
+## `apps/server` holds the keys; `apps/web` reads none
 
-`apps/web`'s template, `src/env.ts`, is the one above: `TZ` and the four Zoho OAuth keys
-that `src/zoho-connections.ts` and `connectZoho` read. It imports
-`server-only`, so only server code - a page, a Server Action, `server-logging.ts` - reads
-it, through `env`, never `process.env`. The four steps above apply unchanged, with
-`apps/web/turbo.json` passing the key through for `dev`.
+`apps/server`'s template, `src/env.ts`, is the one above: `TZ` and the four Zoho OAuth keys
+that `src/zoho-connections.ts` and the `/api/zoho-connection` routes read. The four steps
+above apply unchanged, with `apps/server/turbo.json` passing each key through for `dev` and
+`apps/server/.env.example` listing it.
 
-- **The browser reads none.** There is no `NEXT_PUBLIC_*` key today: pages read and actions
-  write on the server, so the browser needs no backend URL. A `NEXT_PUBLIC_*` value is
-  inlined into the browser bundle at `next build`, so it would be public, and changing it
+- **The browser reads none.** `apps/web` is a static build that calls `apps/server` on its
+  own origin, so it needs no backend URL and has no `src/env.ts`. A `VITE_*` value would be
+  inlined into the public bundle at `vite build`, so it would be public, and changing it
   would need a rebuild - add one only when the browser itself must know a value.
-- **Read a key when it is used, never at import.** `next build` loads every page module
-  with no app keys set, so an `env.get` at module scope fails the build -
-  `ZohoConnections.user()` builds its connection on first use for this reason.
-- Set the deployed values in **Console -> Slate -> web -> Environment Variables**.
-  `scripts/bundle.mjs` never stages a `.env*` file, so a local value cannot ship.
+- **Read a Zoho key when it is used, never at import.** `ZohoConnections.user()` builds its
+  connection on first use, so the server starts, and its tests run, with no Zoho keys set.
+- Set the deployed values in **Console -> AppSail -> server -> Configuration -> Environment
+  Variables**. `scripts/bundle.mjs` never stages a `.env*` file, so a local value cannot ship.
 
 ## Not covered by this rule
 
@@ -156,13 +152,12 @@ it, through `env`, never `process.env`. The four steps above apply unchanged, wi
 of the cache key. It configures the build, not the runtime, and declaring a key there is
 not declaring it to an app. It lists the SDK's keys above, so a value exported in the shell
 still reaches every task, but an app normally gets them, like its own keys, by loading its
-own `.env` - Next does for `apps/web`, and a Node app's `dev` script passes it to
-`tsx --env-file-if-exists=.env`.
+own `.env` - a Node app's `dev` script passes it to `tsx --env-file-if-exists=.env`.
 
 An app may carry its own `turbo.json` with `extends: ["//"]`, but a **global key is
 root-only**: turbo 2.11 rejects `globalPassThroughEnv` there with `Found an unknown key`.
 The per-app equivalent is task-level `passThroughEnv`, which is accepted and merges over
-the inherited task definition. `apps/web/turbo.json` is that file: its `dev` task passes
+the inherited task definition. `apps/server/turbo.json` is that file: its `dev` task passes
 through every key on the `src/env.ts` template and nothing else. The platform-injected
 reads above are set only when Catalyst runs the app, never under turbo, so they have no
 place there. `apps/proxy` has no turbo task that runs it, so it has none.

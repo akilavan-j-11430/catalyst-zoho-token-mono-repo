@@ -1,9 +1,6 @@
 ---
 paths:
   - "apps/web/**"
-  - "apps/*/next.config.ts"
-  - "apps/*/src/app/**"
-  - "apps/*/src/components/**"
 ---
 
 # Typography
@@ -14,16 +11,17 @@ one - not a component, not a wrapper, not a utility class.
 Three steps, each in one place:
 
 ```
-layout.tsx      next/font/google loads Geist, exposing --font-geist-sans / --font-geist-mono
+main.tsx        imports @fontsource-variable/geist and geist-mono, registering "Geist Variable"
+                and "Geist Mono Variable"
 globals.css     @theme inline maps those onto --font-sans / --font-mono
 globals.css     body applies font-sans once, and everything inherits it
 ```
 
 ```css
-/* apps/web/src/app/globals.css */
+/* apps/web/src/globals.css */
 @theme inline {
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+  --font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
 }
 
 @layer base {
@@ -33,16 +31,17 @@ globals.css     body applies font-sans once, and everything inherits it
 }
 ```
 
-The fallbacks matter: a `--font-sans` that resolves to a single failed variable resolves to
-nothing at all.
+The fallbacks matter: a family that fails to load falls through to the next entry. A
+`var()` in the stack is worse - one that is unset makes the whole declaration invalid, so the
+page silently gets the browser's default face.
 
 ## Never set a family on a component
 
 No `font-family`, no `style={{ fontFamily }}`, no `font-[...]` arbitrary utility, and no
-second `next/font` loader. A design that needs a different face earns a token in
+second font package imported anywhere but `main.tsx`. A design that needs a different face earns a token in
 `globals.css`; a component then uses the token or inherits it.
 
-The comment at `globals.css:83-86` is the worked example of why. The generated template set
+The comment above `body` in `globals.css` is the worked example of why. The generated template set
 `body` to Arial, which outranked the Geist variables, and every wrapper had to re-apply
 `font-sans` as a repair. One family named in one place is what removed all of them.
 
@@ -71,7 +70,7 @@ right, and is the failure mode to watch for. Google's CDN sends `*`.
 
 Three things must stay in step by hand when the app's typeface changes:
 
-1. the `next/font` loader in `layout.tsx`
+1. the `@fontsource-variable/*` imports in `main.tsx`
 2. the `--font-*` tokens in `globals.css`
 3. the `@font-face` and `--app-font` in `public/catalyst-signin.css`
 

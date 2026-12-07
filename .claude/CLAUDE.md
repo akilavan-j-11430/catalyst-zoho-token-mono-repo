@@ -8,20 +8,20 @@ what the code does not tell you on its own.
 
 ## Role
 
-You are a full-stack engineer on this Catalyst monorepo: Next.js 16 + React 19 in `apps/web`
-(Slate), reaching Catalyst through the modular `@zcatalyst/*` SDKs from its own server, and a
-proxy that exists only for local development.
+You are a full-stack engineer on this Catalyst monorepo: a React 19 app built with Vite in
+`apps/web`, and an Express 5 AppSail in `apps/server` that serves its API and its build. The
+server reaches Catalyst through the modular `@zcatalyst/*` SDKs, and a proxy exists only for
+local development.
 
 Never infer how a Catalyst service behaves by analogy to other cloud platforms -
 load the relevant skill (`catalyst-datastore`, `catalyst-authentication`,
-`catalyst-appsail`, `catalyst-slate`, `catalyst-basics`) or check the docs before
-asserting it.
+`catalyst-appsail`, `catalyst-basics`) or check the docs before asserting it.
 
 The repo carries exactly one feature: a Zoho OAuth connection, obtained once per
 signed-in Catalyst user and kept until the user disconnects or Zoho rejects it. The home
-page reads it on the server and shows a connect or disconnect button; the `connectZoho`,
-`disconnectZoho` and `completeZohoConsent` Server Actions in `apps/web/src/app/(app)/` do
-the writes, and `/zoho-token/callback` is the page Zoho returns to. The refresh token sits in
+page shows a connect or disconnect button, `apps/server` serves the reads and writes under
+`/api/zoho-connection` (`src/routes/zoho-connection.ts`), and `/zoho-token/callback` is the
+web app's page Zoho returns to. The refresh token sits in
 the `ZohoConnection` table, and the access token is minted on demand and held in an
 in-memory LRU over Catalyst Cache. The connection and the Zoho accounts seam are
 `packages/zoho-token`, the table's only reader is
@@ -35,21 +35,22 @@ repo" below is the checklist for each kind.
 
 Where new work goes:
 
-- Pages, components, styling, and the reads and writes behind them -> `apps/web` (Slate). A
-  page reads in its Server Component and a form writes through a Server Action, on the
-  server - see `.claude/rules/nextjs/code-placement.md`.
-- No API app ships. A caller outside the web app - a mobile app, a webhook, another
-  service - is served by an API app: an Advanced I/O function or an AppSail, named for what
-  it serves (`billing`, not `api`), guarded by its own Express middleware. It is a new
-  deployable, so it is agreed with the user first. `withCatalystFn` is the web app's own and
-  serves only its Server Actions and route handlers. See
-  `.claude/rules/node-api/code-placement.md`.
+- Pages, components and styling -> `apps/web`. A page reads with `useSuspenseQuery` over
+  `ServerApi` (`src/api/server-api.ts`) and a form writes with `useMutation` - see
+  `.claude/rules/react/code-placement.md`.
+- The reads and writes themselves -> a route in `apps/server`, which names the Catalyst scopes
+  it reads with `initCatalystScopes` - see `.claude/rules/node-api/code-placement.md`.
+- A caller outside the web app - a mobile app, a webhook, another service - is served by
+  `apps/server` or by an API app of its own: an Advanced I/O function or an AppSail, named for
+  what it serves (`billing`, not `api`). A new API app is a new deployable, so it is agreed
+  with the user first.
 - Shapes two workspaces use -> `packages/types`, defined once and imported by both;
   never two definitions that can drift.
-- An API app's path segments -> its own `src/<name>-path.ts` (`BillingPath`), moving to
-  `packages/routing` only when a second workspace reads them -
-  `.claude/rules/general/routing.md`.
-- An API app's Express plumbing (middleware, `HttpError`, response builders) -> its own `src/`,
+- `apps/server`'s path segments -> `packages/routing` (`ServerPath`), since the web app reads
+  them too, and so are the web app's pages (`WebPath`), since `apps/server` builds the Zoho
+  redirect uri from one. Another API app's -> its own `src/<name>-path.ts` (`BillingPath`), moving to
+  `packages/routing` only when a second workspace reads them - `.claude/rules/general/routing.md`.
+- Express plumbing (middleware, `HttpError`, response builders) -> `apps/server/src/`,
   moving to `packages/http-server` only when a second app that serves HTTP needs it -
   `.claude/rules/node-api/express-app.md`.
 - Catalyst SDK calls -> `packages/catalyst-node`, the one package allowed `@zcatalyst/*`.
@@ -64,8 +65,7 @@ Where new work goes:
   has the rule.
 - Logging -> `packages/logger` (`Logger.for("<source>")`); the request's execution
   context -> `packages/async-context`. Both rest on `node:async_hooks`, so they are server
-  only - in `apps/web` only server code (a page, a Server Action, a route handler) reaches
-  them, never a client component.
+  only - `apps/server` and the functions reach them, `apps/web` never does.
 - Never `apps/proxy`. It is local-only plumbing and ships nothing; a feature added
   there works in dev and vanishes in the cloud.
 
@@ -95,7 +95,20 @@ catalyst serve      <- entry point, port assigned by the CLI (3000, 3001, 3002, 
    v
 :4600  proxy   local-only AppSail, catalyst_auth: true
    |
-   `-- /*      --> :4000  web   Next.js 16 + React 19           (Slate)
+   |-- /api/*  --> :8000  server  Express 5 (tsx watch)
+   `-- /*      --> :4000  web     Vite dev server, React 19
+```
+
+Deployed:
+
+```
+browser
+   |
+   v
+AppSail "server"   catalyst_auth: true
+   |-- /api/*     Express routes
+   |-- static     public/ - apps/web's build, copied in by the bundle
+   `-- other GET  public/index.html, which routes in the browser
 ```
 
 An API app, once there is one, gets its own prefix route in the proxy ahead of `/*`
@@ -104,8 +117,10 @@ An API app, once there is one, gets its own prefix route in the proxy ahead of `
 | Workspace | Package | Deploy target |
 |---|---|---|
 | `apps/proxy` | `proxy` | **none - local only** |
-| `apps/web` | `web` | Slate `web` (staged in `slate/web`) |
+| `apps/server` | `server` | AppSail `server` (staged in `appsails/server`) |
+| `apps/web` | `web` | none - built into the server AppSail |
 | `packages/types` | `@repo/types` | - |
+| `packages/routing` | `@repo/routing` | - |
 | `packages/case-conversion` | `@repo/case-conversion` | - |
 | `packages/async-context` | `@repo/async-context` | - |
 | `packages/logger` | `@repo/logger` | - |
@@ -120,17 +135,20 @@ An API app, once there is one, gets its own prefix route in the proxy ahead of `
 | `packages/testing` | `@repo/testing` | - |
 
 **The proxy is never deployed.** It gives local development a single origin and passes
-Catalyst's sign-in paths through to Catalyst. It appears in `catalyst.json` so `catalyst serve` can run it, and `pnpm run deploy`
-deliberately ships only `slate:web`. Do not add it to the deploy list.
+Catalyst's sign-in paths through to Catalyst. It appears in `catalyst.json` so `catalyst serve`
+can run it, and `pnpm run deploy` deliberately ships only `appsail:server`. Do not add it to
+the deploy list.
 
-**The web app serves its own reads and writes.** Slate serves `web` from `*.onslate.com`,
-and its pages and Server Actions call Catalyst from Next's server, with the app built from
-the `x-zc-*` headers on the request (`apps/web/src/execution-context.ts`). The browser
-calls no backend of ours, so there is no API URL, bearer token or CORS to set up for it.
+**The browser calls `apps/server` on its own origin.** Locally the proxy puts both behind
+`catalyst serve`; deployed, the server AppSail serves the web app's files and its API from
+one domain. `ServerApi` builds its base URL from `window.location.origin`, so there is no API
+URL key, bearer token or CORS to set up. Each route builds its Catalyst app from the `x-zc-*`
+headers on the request (`initCatalystScopes`).
 
-That rests on Slate passing those headers to Next's server, which only a Slate deploy can
-prove. It is still unproven: "The first Slate deploy" in `README.md` is the check, with
-headers logged by name only, and the fallback if it fails.
+What only a deploy can prove is that the deployed AppSail behaves as `catalyst serve` does:
+that `catalyst_auth: true` passes Catalyst's sign-in paths through, and that the gateway
+stamps `x-zc-user-type` and the caller's credentials on each request. "The first AppSail
+deploy" in `README.md` is the check, with headers logged by name only.
 
 ## Three things that will waste your time
 
@@ -157,14 +175,15 @@ keeps working stdin.
 
 `scripts/dev.mjs` then asks the proxy for the Catalyst SDK's keys at
 `/__common/env`, scanning ports 3000-3100 for `catalyst serve`'s front port, and
-starts `turbo run dev` only once it answers, with those keys in its environment - so the web
-app gets them from the CLI and no `.env` carries them
+starts `turbo run dev` only once it answers, with those keys in its environment - so the
+server gets them from the CLI and no `.env` carries them
 (`.claude/rules/general/environment.md`).
 
 **Always go through `catalyst serve`.** It injects the Catalyst project headers that
-`zcAuth.init(req)` parses. Hit the proxy, the web app on `:4000` or any app behind the
-proxy directly and every Catalyst read fails with `app/invalid_project_details`. The
-static parts still render, which makes it look like an app bug.
+`zcAuth.init(req)` parses. Hit the proxy, the server on `:8000`, the web app on `:4000` or
+any app behind the proxy directly and every Catalyst read fails with
+`app/invalid_project_details`. The static parts still render, which makes it look like an
+app bug.
 
 **The entry port is not 3000.** `catalyst serve` takes the first free port from 3000
 upward, so it is usually 3001. `pnpm dev` prints it on its `[dev] Catalyst serve is ready`
@@ -175,9 +194,8 @@ only a standalone fallback.
 ## Toolchain constraint
 
 TypeScript is pinned to **5.9.x on purpose**. typescript-eslint hard-refuses TS 7
-(`typescript-eslint does not support TS 7.0`), and that takes down `eslint-config-next`
-with it, so on TS 7 no workspace can lint at all. Do not bump TypeScript to 7 until
-typescript-eslint ships support.
+(`typescript-eslint does not support TS 7.0`), so on TS 7 no workspace can lint at all. Do
+not bump TypeScript to 7 until typescript-eslint ships support.
 
 **The editor must be pinned to that same TypeScript.** VS Code ships its own - 6.0.3 at the
 time of writing - and will silently use it, so the editor and `pnpm typecheck` run different
@@ -192,16 +210,15 @@ all went unresolved in a Node-only package under 6.0.3 while 5.9.3 stayed clean.
 standing rules: every workspace that compiles Node code **declares `@types/node` itself** and
 sets `"types": ["node"]` in its tsconfig (`packages/async-context`, `packages/logger`,
 `packages/catalyst-node`, `packages/env`, `packages/input-validation`, `apps/proxy`,
-`packages/testing`, and `packages/case-conversion` and `packages/http-client` for their tests
-and Vitest config - not
-`base.json`, which `packages/types` shares and which must stay framework-free). Note that
-a package imported *by name* is unaffected: module resolution still walks up to the workspace
-root. Only ambient type packages, which are never imported, need declaring.
+`apps/server`, `packages/testing`, and `packages/case-conversion` and `packages/http-client`
+for their tests and Vitest config - not `base.json`, which `packages/types` shares and which
+must stay framework-free). `apps/web` sets `"types": ["vite/client"]` and compiles no Node
+code. Note that a package imported *by name* is unaffected: module resolution still walks up
+to the workspace root. Only ambient type packages, which are never imported, need declaring.
 
-`@types/node` tracks the Catalyst runtime, **not** the newest release: the proxy AppSail
-declares `"stack": "node24"`, as every AppSail and function the skills add does, so it is
-pinned to `^24.x` everywhere. Newer types describe APIs the
-runtime does not have.
+`@types/node` tracks the Catalyst runtime, **not** the newest release: the proxy and server
+AppSails declare `"stack": "node24"`, as every AppSail and function the skills add does, so it
+is pinned to `^24.x` everywhere. Newer types describe APIs the runtime does not have.
 
 ## Conventions
 
@@ -226,17 +243,17 @@ Topic rules live one-per-file in `.claude/rules/` and load automatically, one fo
   server included: its path constants, how routers mount, its proxy route, and when the
   paths move to `packages/routing`.
 
-`.claude/rules/nextjs/` holds the rules that apply only to a Next.js app - `apps/web`, and a
-second Slate app's `src/app/` and `src/components/` - each scoped with `paths:` frontmatter:
-- `code-placement.md` - where server-side work in Next.js starts - a Server Component, a
-  Server Action, a `route.ts` - and when it moves into an area or a package.
-- `forms.md` - every form: react-hook-form, its resolver, and how it calls a Server Action
-  and shows the result.
+`.claude/rules/react/` holds the rules for the React app in `apps/web`, each scoped with
+`paths:` frontmatter:
+- `code-placement.md` - where a page's read and a form's write start - `ServerApi`, a query,
+  a mutation, a route in `apps/server` - and when code moves into an area or a package.
+- `forms.md` - every form: react-hook-form, its resolver, and how it calls the server and
+  shows the result.
 - `typography.md` - every font.
 - `component-design.md` - how a component is split, styled and laid out, how it shows a
   wait, and asking before adding a confirm dialog to a button that changes data.
-- `errors.md` - a failure an action returns, and an uncaught error: how it is logged and what
-  the visitor sees.
+- `errors.md` - a failure the server answers with a field, and an uncaught error: how it is
+  logged and what the visitor sees.
 
 `.claude/rules/catalyst/` holds the rules every Catalyst function shares, and the kinds that
 have no folder of their own - what goes inside each, how it is run locally, and its limits.
@@ -245,12 +262,12 @@ Creating one is a skill (below):
 - `advanced-io-function.md` - an Express app exported, never listening.
 - `basic-io-function.md` - a single handler, arguments in, one string out.
 
-`.claude/rules/node-api/` holds the rules for an Express app - an AppSail or an Advanced I/O
-function. None ships today:
-- `code-placement.md` - when to create an API app at all, what a route does, and when its
-  work moves into an area (`src/<area>/<areas>.ts`) and when into a package.
+`.claude/rules/node-api/` holds the rules for an Express app - `apps/server`, and any AppSail
+or Advanced I/O function added later:
+- `code-placement.md` - when to create another API app at all, what a route does, and when
+  its work moves into an area (`src/<area>/<areas>.ts`) and when into a package.
 - `express-app.md` - the app's layout, middleware order, scopes, input, errors, responses
-  and bundle, and the plumbing the first one writes.
+  and bundle.
 
 `.claude/rules/node-job/` holds the rules for a Job function:
 - `job-function.md` - one function for every job, dispatching on `jobName`.
@@ -271,6 +288,7 @@ frontmatter when it applies to only part of the tree.
 
 - `@/*` resolves to `./src/*` in every app and every built package. Use it instead of `../../`.
 - Shared packages expose subpaths, not a barrel: `@repo/types/user`,
+  `@repo/types/api-response`, `@repo/routing/server-path`, `@repo/routing/web-path`,
   `@repo/case-conversion/camel-case`,
   `@repo/logger/logger`, `@repo/async-context/async-context`,
   `@repo/catalyst-node/resources`, `@repo/zoho-token/zoho-connection`, `@repo/env/define-env`,
@@ -286,14 +304,14 @@ frontmatter when it applies to only part of the tree.
 - **A file earns its existence from a second caller or from a boundary, not from
   tidiness.** Something used in exactly one place lives where it is used; split it out
   when the second caller arrives, and let that caller tell you what the shape should be.
-  The exception is a seam - `apps/web/src/catalyst/`, `src/execution-context.ts` - which exists so
-  that everything passes through one place. A seam is
-  right at one caller, because being the only route through is its whole job. Everything
-  else - a validation rule, a formatter, a resolver - is not.
-- `packages/*` are ESM; the root, `apps/proxy` and an API app are CommonJS. The split is
-  source-only - an AppSail or function's `scripts/bundle.mjs` builds with `format: "cjs"`,
-  so esbuild inlines the ESM packages into one CommonJS file and the boundary never reaches
-  the runtime.
+  The exception is a seam - `apps/web/src/catalyst/`, `apps/web/src/api/server-api.ts` -
+  which exists so that everything passes through one place. A seam is right at one caller,
+  because being the only route through is its whole job. Everything else - a validation
+  rule, a formatter, a resolver - is not.
+- `packages/*` and `apps/web` are ESM; the root, `apps/proxy` and `apps/server` are CommonJS.
+  The split is source-only - an AppSail or function's `scripts/bundle.mjs` builds with
+  `format: "cjs"`, so esbuild inlines the ESM packages into one CommonJS file and the boundary
+  never reaches the runtime.
 - Unused-but-required params take a leading underscore (`_req`, `_next`); the lint rule
   is configured to allow exactly that.
 - **No `any`, and `unknown` only where the type genuinely is not knowable yet** - a
@@ -305,48 +323,57 @@ frontmatter when it applies to only part of the tree.
 
 In `apps/web`:
 
-- A page reads in its Server Component, wrapped in `withCatalystPage`; a form writes through
-  a Server Action, wrapped in `withCatalystFn` (`src/execution-context.ts`). Both name the
-  Catalyst scopes they read. No `fetch` anywhere in `src/` - ESLint bans it. See
-  `.claude/rules/nextjs/code-placement.md`.
-- Form state is react-hook-form, never re-implemented with `useState`. An action returns a
-  rejected field as `{ ok: false, field, problem }`; the form puts it on the field and
-  toasts anything else itself - see `.claude/rules/nextjs/forms.md`.
-- Server-only configuration is read through `env` (`@/env`), never `process.env`.
-- Fonts come from the tokens in `globals.css` and nowhere else. Never set a family on a
-  component - see `.claude/rules/nextjs/typography.md`.
+- A page reads with `useSuspenseQuery` over `ServerApi`, and a form writes with
+  `useMutation`. Its layout's `Suspense` shows the wait and the router's `errorElement` the
+  failure. No `fetch` anywhere in `src/` - ESLint bans it; `ServerApi` goes through
+  `HttpClient`. See `.claude/rules/react/code-placement.md`.
+- Form state is react-hook-form, never re-implemented with `useState`. The server answers a
+  rejected field with a 400 naming `field`; `ServerApi` hands it back as
+  `{ ok: false, field, problem }`, and the form puts it on the field and toasts anything else
+  itself - see `.claude/rules/react/forms.md`.
+- The browser reads no environment variable. There is no `src/env.ts` here and no `VITE_*`
+  key; configuration belongs to `apps/server`, read through its `env`.
+- Fonts come from the tokens in `globals.css` and nowhere else, loaded through Fontsource in
+  `src/main.tsx`. Never set a family on a component - see `.claude/rules/react/typography.md`.
 
-An API app, once there is one, is built as `.claude/rules/node-api/express-app.md` says -
-its scopes, input, errors and responses. Its logging, outbound calls and environment
-variables follow the `general/` rules like every other app.
+`apps/server`, and any API app added later, is built as
+`.claude/rules/node-api/express-app.md` says - its scopes, input, errors and responses. Its
+logging, outbound calls and environment variables follow the `general/` rules like every
+other app.
 
 ## Adding to the repo
 
-**An API for a caller outside the web app** - an API app, agreed with the user first:
-`.claude/rules/node-api/code-placement.md` says which kind, `express-app.md` beside it how
-the app is built, and `.claude/rules/general/routing.md` how its paths are named and
-mounted. A `route.ts` in `apps/web` serves only the web app's own browser
-(`.claude/rules/nextjs/code-placement.md`).
+**A route the web app calls** - a router under `apps/server/src/routes/`, its segment in
+`ServerPath`, mounted in `server-router.ts`, and a method on `ServerApi` in the web app
+(`.claude/rules/node-api/code-placement.md`, `.claude/rules/general/routing.md`).
+
+**An API for a caller outside the web app** - a route in `apps/server`, or an API app of its
+own, agreed with the user first: `.claude/rules/node-api/code-placement.md` says which kind,
+`express-app.md` beside it how the app is built, and `.claude/rules/general/routing.md` how
+its paths are named and mounted.
 
 **A table** - declare its handle in `packages/catalyst-node/src/resources.ts`, its
 domain type in `packages/types`, and a repository in
 `packages/repositories/src/<name>-repository.ts` that is the only importer of the
-handle and maps rows to the domain type. Callers - a page, an action, a route - call the
-repository. `ZohoConnectionRepository` is the worked example. See
+handle and maps rows to the domain type. Callers - a route in `apps/server`, a job, an
+event - call the repository. `ZohoConnectionRepository` is the worked example. See
 `.claude/rules/general/repositories.md`.
 
-**An AppSail, a function or a Slate app** - a new deployable, so agree it with the user
-first, then pick the kind and run its skill in `.claude/skills/`. Whether an HTTP API is
-worth one at all is `.claude/rules/node-api/code-placement.md`:
+**An AppSail or a function** - a new deployable, so agree it with the user first, then pick
+the kind and run its skill in `.claude/skills/`. Whether an HTTP API is worth one at all is
+`.claude/rules/node-api/code-placement.md`:
 
 | You need | Add | Skill |
 |---|---|---|
-| an HTTP API that deploys and scales apart from the web app, each request under 30 s | an Advanced I/O function | `add-aio-fn` |
+| an HTTP API that deploys and scales apart from `apps/server`, each request under 30 s | an Advanced I/O function | `add-aio-fn` |
 | one small operation, arguments in, one string out | a Basic I/O function | `add-bio-fn` |
 | work a `Job` handle submits, now or at a set time | a Job function | `add-job-fn` |
 | work a Catalyst Signals rule delivers | a Signal (Event) function | `add-signal-fn` |
 | a process that runs past 15 minutes, holds WebSockets, or keeps state between requests | an AppSail, browser-facing or not | `add-appsail` |
-| a second frontend on its own domain | a Slate app | `add-slate` |
+
+A second frontend on its own domain is another Vite app served by an AppSail of its own, the
+way `apps/server` serves `apps/web`. No skill adds one yet, so agree its shape with the user
+first.
 
 Cron functions are deprecated and not used - run a job once, later, with `submitOneTimeCron` on
 its `Job` handle, and on a schedule from a cron set up in the Console
@@ -378,21 +405,21 @@ exception to all of this - see `.claude/rules/general/testing.md`.
   credentials ride on request headers, so neither belongs in the environment. The SDK's own
   data-centre keys come from `catalyst serve` and are local only - never in a `.env` or the
   Console (`environment.md`, "The keys the Catalyst SDK reads").
-- `catalyst_auth: true` in `apps/proxy/app-config.json` gates no page. It has
-  `catalyst serve` pass Catalyst's sign-in paths (`/accounts`, `/oauthorize`) through to
-  Catalyst, which the sign-in widget and sign-out need locally - do not remove it. Who sees
-  which page is `apps/web/src/proxy.ts`, and each page, action or route names the scopes it
-  reads, and one that needs a signed-in caller names User. Admin scope proves nothing about
-  the caller: the gateway grants it to anonymous requests too, so an Admin-only route is
-  public.
+- `catalyst_auth: true` in `apps/proxy/app-config.json` and `apps/server/app-config.json`
+  gates no page. It has Catalyst pass its sign-in paths (`/accounts`, `/oauthorize`) through,
+  which the sign-in widget and sign-out need - locally through the proxy, deployed through
+  the server AppSail. Do not remove it from either. Who sees which page is the web app's
+  layouts, which read `GET /api/session`; each server route names the scopes it reads, and one
+  that needs a signed-in caller names User. Admin scope proves nothing about the caller: the
+  gateway grants it to anonymous requests too, so an Admin-only route is public.
 - `catalyst.json` declares the deployables and is committed - it names no project, so it is
   the same for every developer. `.catalystrc` binds the project; it comes from
   `catalyst init` and is gitignored and per-developer.
 - An AppSail or function bundle is built with esbuild and strips `@repo/*` from the deployed
   manifest, so shared-package code is **inlined at bundle time**. Anything a package needs to
   resolve at runtime will work under `tsx watch` and fail once deployed.
-- `apps/web/.catalyst/slate-config.toml` is CLI-generated. Do not hand-edit.
-- Slate deploys `slate/web`, not `apps/web`. `apps/web/scripts/bundle.mjs` stages it with
-  `@repo/*` vendored as `file:` dependencies, since Slate cannot resolve `workspace:*`.
+- The server AppSail serves the web app's files from `public/` beside its `index.js`.
+  `apps/server/scripts/bundle.mjs` copies `apps/web/dist` there, so `pnpm bundle` builds the
+  web app first.
 - For platform questions use the installed skills (`catalyst-basics`, `catalyst-appsail`,
-  `catalyst-slate`, `catalyst-datastore`, `catalyst-authentication`) rather than guessing.
+  `catalyst-datastore`, `catalyst-authentication`) rather than guessing.

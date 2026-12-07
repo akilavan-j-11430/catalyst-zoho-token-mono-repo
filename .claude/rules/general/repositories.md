@@ -9,11 +9,12 @@ one class per aggregate, `<name>-repository.ts`. Not in `catalyst-node`: that pa
 this repo asks of Catalyst, while a repository is this solution's data model and outlives the
 store behind it - a table moved to Postgres or a CRM rewrites its repository and leaves
 `catalyst-node` alone. It depends on `@repo/catalyst-node`, takes its table handles from that
-package's `resources.ts` (`catalyst-sdk.md`) and calls its wrappers, never `@zcatalyst/*`. The
-web app, every AppSail and every function import it, so none writes its own queries.
+package's `resources.ts` (`catalyst-sdk.md`) and calls its wrappers, never `@zcatalyst/*`.
+`apps/server`, every other AppSail and every function import it, so none writes its own
+queries - the browser never does, since it reaches records only through `apps/server`.
 `ZohoConnectionRepository` is the one repository so far.
 
-Nothing else touches a table handle or `Zcql` - not a route, an area, a page or a job. ZCQL, column names and `ROWID`
+Nothing else touches a table handle or `Zcql` - not a route, an area or a job. ZCQL, column names and `ROWID`
 are all Catalyst's, the deepest lock-in here, so they stay in one place: the table's
 repository, the only code that imports that table's handle and names its columns. Moving to
 Postgres then rewrites the repository and leaves every caller alone:
@@ -44,10 +45,13 @@ export class TodoRepository {
   }
 }
 
-// apps/web/src/app/(app)/todos/[todoId]/page.tsx
+// apps/server/src/routes/todo.ts
 import { TodoRepository } from "@repo/repositories/todo-repository";
 
-const todo = await TodoRepository.find(todoId);
+todoRouter.get(ServerPath.TodoId, initCatalystScopes([CatalystScope.User]), async (req, res) => {
+  const todo = await TodoRepository.find(req.params.todoId);
+  ...
+});
 ```
 
 ## Which scope a method reads with
@@ -60,17 +64,17 @@ reading anyone's record - is Admin. The caller never passes a scope in.
 - **Two cases, two methods,** even when the query is the same: `find` for the user,
   `findForSupport` for support. A method that served both would need the caller to choose,
   and then nothing in the repository says who may read what.
-- **The entry point sets every scope the methods it calls read.** A page that calls `find`
-  lists User in `withCatalystPage`; a job, which has only Admin, calls only Admin methods.
+- **The entry point sets every scope the methods it calls read.** A route that calls `find`
+  lists User in `initCatalystScopes`; a job, which has only Admin, calls only Admin methods.
   A missing scope throws `SCOPE_UNAVAILABLE` at the call, never reads with another one.
 - **Admin proves nothing about the caller.** An Admin method behind a public entry point is
   public, so the entry point that calls one checks who may - a Security Rule set to
   `required`, or User scope beside it.
 
-An area calls a repository; a page, an action or a route calls one directly only while there
-is no area in between (`nextjs/code-placement.md`, `node-api/code-placement.md`). Bucket,
-cache and job handles need no repository - whatever needs one calls its wrapper directly -
-importing the handle from `@repo/catalyst-node/resources`.
+An area calls a repository; a route or a job calls one directly only while there is no area
+in between (`node-api/code-placement.md`). Bucket, cache and job handles need no repository -
+whatever needs one calls its wrapper directly - importing the handle from
+`@repo/catalyst-node/resources`.
 
 ## An outside service: a repository or a client
 

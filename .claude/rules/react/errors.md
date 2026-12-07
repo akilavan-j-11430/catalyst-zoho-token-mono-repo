@@ -1,47 +1,37 @@
 ---
 paths:
   - "apps/web/**"
-  - "apps/*/next.config.ts"
-  - "apps/*/src/app/**"
-  - "apps/*/src/components/**"
 ---
 
 # Errors
 
-Next splits errors in two, and so does this app: a failure the code expects is returned, and
-one it does not is thrown.
+A failure the code expects is a result the form shows, and one it does not is thrown and
+shown by the router.
 
-## An expected failure is a return value
+## An expected failure is a result
 
-A field the server rejects, a record the caller may not change - a Server Action returns it as
-`{ ok: false, field, problem }` and the form shows it (`forms.md`). Never throw for it: a
-thrown error reaches the browser as a digest and nothing else, so the visitor could not be
-told what to fix.
+A field the server rejects, a record the caller may not change - the server answers a 400
+with the field, `ServerApi` returns it as `{ ok: false, field, problem }`, and the form shows
+it (`forms.md`). A page never catches a failure to show it itself.
 
-## An uncaught error is logged once and shown once
+## An uncaught failure is logged on the server and shown once
 
-Anything else is thrown and left uncaught. Three files handle it, and a page or action adds no
-`try/catch` of its own to log or hide it:
+Anything else - a read that failed, a 401, a path no route serves - is thrown and left
+uncaught. Two places handle it, and a page or a component adds no `try/catch` of its own to
+log or hide it:
 
-| File | Does |
+| Where | Does |
 |---|---|
-| `src/instrumentation.ts` | `onRequestError` logs it on the server, source `request-error`, with the route type, the path and the digest |
-| `src/app/error.tsx` | shows `PageError` in place of the page or layout that failed, inside the root layout |
-| `src/app/global-error.tsx` | shows `PageError` when the root layout itself fails, so it renders its own `<html>` and `<body>` and imports `globals.css` |
+| `apps/server`'s `errorHandler` | logs a failure it did not expect, with the request's execution ID, and answers 500 `"Something went wrong."` - never the error's own message (`node-api/express-app.md`) |
+| `errorElement` in `src/router.tsx` | shows `PageError` in place of whatever page or layout threw. A `useSuspenseQuery` that fails throws there; `retry: false` on the `QueryClient` makes it show at once |
 
-- **The digest joins the two.** `PageError` shows it as the reference, and the
-  `request-error` line carries the same value, so a reference a visitor reads out finds its
-  line.
-- **The `request-error` line has no execution ID.** Next calls `onRequestError` outside
-  `withCatalystPage` and `withCatalystFn`, so there is no execution context. A scope
-  `setApps` cannot build is also logged by `execution-context.ts`, with the execution ID.
-- **Log the path without its query string, and never `request.headers`.** The headers carry
-  the caller's Catalyst credentials, and a query string can carry a token.
-- **Never show `error.message`.** For a server error it is Next's generic text in production
-  and the real message in development, so a screen built on it differs between the two.
-- **`retry()`, not `reset()`.** `retry` reads the page again from the server; `reset` only
-  re-renders what the browser already has, which fails the same way.
+- **Never show `error.message`.** A server failure reaches the browser as the generic 500
+  text, and anything else is the browser's own wording, so a screen built on it says nothing
+  a visitor can act on.
+- **Try again reloads the page**, so every read starts over - session included.
+- **The browser logs nothing of its own.** The server has the line, with its execution ID;
+  `HttpClient` writes each call to `console`, which is enough to debug locally.
 
 `PageError` (`src/components/shared/page-error.tsx`) is built from shadcn's `Card` and
-`Button`. A part of the app that needs its own wording adds an `error.tsx` beside its pages
-that renders `PageError` with a prop for that wording - add the prop then, not before.
+`Button`. A part of the app that needs its own wording gets its own `errorElement` on its
+route, rendering `PageError` with a prop for that wording - add the prop then, not before.

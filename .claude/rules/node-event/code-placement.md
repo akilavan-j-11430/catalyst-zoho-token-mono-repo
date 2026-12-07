@@ -56,6 +56,6 @@ export class CacheItemCreatedSignal {
 | When | Move it to |
 |---|---|
 | a second event in this function needs the same work | `src/<area>/<areas>.ts`, called by both handlers |
-| a route, a Server Action, a job or another function needs it | a package, `packages/<area>`, that both import. Nothing imports from an app |
+| a route in `apps/server`, a job or another function needs it | a package, `packages/<area>`, that both import. Nothing imports from an app |
 
 An area follows "An area" in `node-api/code-placement.md`.

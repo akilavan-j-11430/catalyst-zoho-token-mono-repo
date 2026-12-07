@@ -3,9 +3,8 @@
 Every request to a service outside this monorepo goes through `HttpClient`
 (`@repo/http-client/http-client`). No `fetch`, no `axios`, no `node:https`, no other
 client in `packages/*`, a Node app or `apps/web`. `@repo/eslint-config` enforces this
-everywhere - `apps/web`, whose config is built on Next's, through `webImportBan` and its own
-`fetch` ban - and the transports under `packages/http-client/src/` (`*-transport.ts`) are
-the only exemption.
+everywhere, `apps/web` included, and the transports under `packages/http-client/src/`
+(`*-transport.ts`) are the only exemption.
 
 The point is one seam. Transport, auth headers, encoding, timeout, logging and error
 mapping all live in the client, so moving off `fetch` means adding one `HttpTransport`
@@ -197,7 +196,9 @@ derives the deployed manifest from that file alone.
 
 ## Not covered by this rule
 
-Calls inside this repo. The browser does not call our own API at all: `apps/web` reads in
-its pages and writes through Server Actions, on its own server, and has no API client
-(`.claude/rules/nextjs/code-placement.md`). An outside service that `apps/web` needs is
-reached from that server code through `HttpClient`, like anywhere else.
+Calls inside this repo. The browser calls only `apps/server`, and only through
+`apps/web/src/api/server-api.ts`: one `HttpClient` with `logger: console` and a `baseUrl` of
+`window.location.origin` plus `ServerPath.Api`, since the server is on the page's own origin
+(`.claude/rules/react/code-placement.md`). It carries no token: Catalyst stamps the caller's
+session onto the request on its way in (`x-zc-*`). An outside service the web app needs is reached from an
+`apps/server` route through `HttpClient`, like anywhere else, never from the browser.

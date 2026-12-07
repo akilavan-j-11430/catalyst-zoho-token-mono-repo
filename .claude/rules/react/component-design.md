@@ -1,9 +1,6 @@
 ---
 paths:
   - "apps/web/**"
-  - "apps/*/next.config.ts"
-  - "apps/*/src/app/**"
-  - "apps/*/src/components/**"
 ---
 
 # Component design
@@ -56,7 +53,7 @@ vendored `ui/`). Pages, layouts and feature components compose those and pass pr
 classes:
 
 ```tsx
-// not this - src/app/(app)/page.tsx
+// not this - src/pages/invoices-page.tsx
 <div className="flex flex-col gap-6 px-6 py-8">
   <h1 className="text-2xl font-semibold tracking-tight">Invoices</h1>
   ...
@@ -86,12 +83,12 @@ is unclear, choose full width:
 | The page holds | Width |
 |---|---|
 | data people work with - a list, a table, a dashboard, a detail view | full width, with the shared gutter; a grid or columns divide the space rather than a narrow column down the middle |
-| one short task - sign-in, sign-up, a confirmation | a narrow centred card, as `(auth)/layout.tsx` does - a short form stretched across a wide screen is harder to fill in |
+| one short task - sign-in, sign-up, a confirmation | a narrow centred card, as `AuthLayout` does - a short form stretched across a wide screen is harder to fill in |
 
 - The width is chosen through the shared page shell, with a prop such as
   `width="full" | "narrow"`, so the decision is visible in the page and the classes stay
   in one place. Add the shell with the first page that needs it.
-- Pages that share a width share a layout - `(auth)/layout.tsx` holds the card for both
+- Pages that share a width share a layout - `AuthLayout` holds the card for both
   sign-in and sign-up - so the choice is made once per group, not once per page.
 - Whatever the width, check the page at a phone width and at a wide desktop width. Both
   should show no horizontal scroll and no cut-off content.
@@ -100,16 +97,16 @@ is unclear, choose full width:
 
 The person waiting always sees that something is happening, and what.
 
-- **Every page has a fallback loader.** Each route is covered by a `loading.tsx` - in its
-  own folder or the nearest parent, such as `app/(app)/loading.tsx` - which Next wraps
-  around the page as a Suspense fallback. It renders the shared `Loader` with a label
-  naming what is loading ("Loading invoices"), never a bare spinner or a blank area.
-- **A page's read is covered by its `loading.tsx`.** Pages read on the server, during
-  render, so the fallback above is the whole wait - no component fetches on its own.
-- **Every Server Action call shows its wait immediately.** The form calls the action inside
-  `useTransition`, and from the moment it is clicked `isPending` either swaps the form for
-  `Loader`, as `SignUpForm` does, or disables its trigger and shows a pending label
-  ("Saving..."). Either way, a click is never swallowed in silence.
+- **Every page has a fallback loader.** A page reads with `useSuspenseQuery`, and the
+  `Suspense` around it - in its layout, as `AppLayout` has - shows the shared `Loader` with a
+  label naming what is loading ("Loading invoices"), never a bare spinner or a blank area.
+  `src/router.tsx` wraps every layout in one more, for the session check.
+- **A page's read is covered by that fallback.** The page reads at its top and passes what it
+  read down as props, so no component below it starts a wait of its own.
+- **Every write shows its wait immediately.** The form writes with `useMutation`, and from
+  the moment it is clicked `isPending` either swaps the form for `Loader`, as `SignUpForm`
+  does, or disables its trigger and shows a pending label ("Saving..."). Either way, a click
+  is never swallowed in silence.
 - **A loader holds the space of what replaces it.** `Loader` has a fixed height for this
   reason, so the page does not jump when the wait ends. A wait in a space of another size
   gets a prop on `Loader`, per the styling rule above, not a `className` at the call site.
@@ -126,7 +123,7 @@ you are working with - not something the code decides on its own.
   confirm dialog,** and build one only on a yes. Never add one unasked, and never remove one
   without asking. Sign-up has been asked about: it needs none.
 - **That means** a button that creates, updates, removes, sends or publishes - anything that
-  calls a Server Action or a write. Not sign-in or sign-out, which change no stored data, and
+  calls a write on the server. Not sign-in or sign-out, which change no stored data, and
   not a button that only opens something, navigates, filters or sorts. When it is unclear: if
   the change is still there after a reload, ask.
 - **Ask by naming the button and what it changes:** "The Delete invoice button removes the

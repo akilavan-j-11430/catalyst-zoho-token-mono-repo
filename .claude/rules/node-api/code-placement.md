@@ -10,29 +10,32 @@ A Node API is an Express app - an AppSail, or an Advanced I/O function, which is
 same way. This rule says when to create one, what a route does, where the work behind it goes,
 and when that work moves. Code starts as small as it can and moves
 only when a real caller asks for it - "a file earns its existence from a second caller" in the
-root `CLAUDE.md`. `apps/web` makes the same moves (`nextjs/code-placement.md`), so an area has
-one name wherever it lives.
+root `CLAUDE.md`. `apps/web` makes the same moves for its screens (`react/code-placement.md`),
+so an area has one name wherever it lives.
 
 How the app is wired - middleware order, the execution context, errors and responses - is
 `express-app.md`; its paths are `general/routing.md`.
 
-## No API app until one is needed
+## `apps/server`, and a second API app only when one is needed
 
-None ships. The web app's pages read and its Server Actions write on its own server, and
-its `route.ts` files serve only its own browser (`nextjs/code-placement.md`).
+One ships: `apps/server`, the AppSail that serves the web app. Every read and write the web
+app makes is a route there, under `/api`, with no version segment - the two deploy in one
+bundle, so they can never be out of step (`general/routing.md`). The browser calls it through
+`ServerApi` (`react/code-placement.md`), and it answers a caller with no signed-in user with a
+401.
 
-A caller outside the web app - a mobile app, a webhook, another service - is served by an
-API app. Its Express middleware answers a caller with no signed-in user with a 401, where the
-web app's `withCatalystFn` would throw. Create the first one when the first such caller
-arrives, and agree it with the user first, since it is a new deployable:
+A caller outside the web app - a mobile app, a webhook, another service - may be served by
+`apps/server` too, or by an API app of its own when it must deploy, scale or version apart.
+Create one when the first such caller needs it, and agree it with the user first, since it is
+a new deployable:
 
 | The API must | Create | Skill |
 |---|---|---|
-| deploy and scale apart from the web app, each request under 30 s | an Advanced I/O function | `add-aio-fn` |
+| deploy and scale apart from `apps/server`, each request under 30 s | an Advanced I/O function | `add-aio-fn` |
 | run past 30 s, hold WebSockets, or keep state between requests | an AppSail | `add-appsail` |
 
 Either way it is built as `express-app.md` describes, named for what it serves - `billing`,
-not `api` - with its paths in `src/<name>-path.ts`.
+not `api` - with its paths in `src/<name>-path.ts` until a second workspace reads them.
 
 ## The layers
 
@@ -78,7 +81,7 @@ Each move is made when its trigger happens, never in advance:
 | the work is more than one call - a business rule, or two repositories or handles to coordinate | `src/<area>/<areas>.ts` - `src/admission/admissions.ts`, class `Admissions` - and the route calls it |
 | a second route needs the same operation | that area |
 | a second route needs the same input rules | `src/<area>/<area>-validation.ts` |
-| another deployable needs the operation - the web app, a job, a Signal function | a package, `packages/<area>` (`@repo/admissions`), that both import. Nothing imports from an app |
+| another deployable needs the operation - a job, a Signal function, another API app | a package, `packages/<area>` (`@repo/admissions`), that both import. Nothing imports from an app |
 | an area file passes ~300 lines, or holds groups that have nothing to do with each other | one file per group - `admission-transfers.ts` - and a subfolder per group once a group itself grows |
 
 Until the first trigger, the route calls the repository or wrapper directly, as the invoice

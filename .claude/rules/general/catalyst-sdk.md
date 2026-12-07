@@ -67,7 +67,7 @@ import { todoTable } from "@repo/catalyst-node/resources";
 const storedTodo = await todoTable.runIn(CatalystScope.User).getRow(todoId);
 ```
 
-It lives in a package rather than in an app because the web app is one deployable among
+It lives in a package rather than in an app because `apps/server` is one deployable among
 however many a solution grows, and two of them reaching the same table must not name it
 twice.
 
@@ -233,26 +233,24 @@ reads it back:
 
 Apps are not built on first use. A wrapper that asks for a scope the entry point did not
 set throws `CatalystError` (`SCOPE_UNAVAILABLE`), and one called outside an execution
-context throws `AsyncContextError`. The same wrappers then serve a Next.js page or Server
-Action, an Express route or a Catalyst function - each entry point sets the apps from the
-headers it has, and no call passes them along.
+context throws `AsyncContextError`. The same wrappers then serve an Express route or a
+Catalyst function - each entry point sets the apps from the headers it has, and no call
+passes them along.
 
-```tsx
-// apps/web/src/app/(app)/page.tsx - withCatalystPage sets the User app; the page calls the wrapper
-export default withCatalystPage([CatalystScope.User], async function HomePage() {
+```ts
+// apps/server/src/routes/me.ts - initCatalystScopes sets the User app; the route calls the wrapper
+meRouter.get(ServerPath.Root, initCatalystScopes([CatalystScope.User]), async (_req, res) => {
   const user = await UserManagement.currentUser();
-  ...
+  res.json(toRecordResponse(user));
 });
 ```
 
 A scope `setApp` cannot build - User, when the request carries no signed-in user - rejects
 with `CatalystError` (`SCOPE_UNAVAILABLE`), holding only the SDK's code and message: the
 SDK's own error carries the request headers, credential tokens included, so it is never
-attached or logged. In `apps/web`, `withCatalystPage` and `withCatalystFn` let it throw
-before the page or action runs; `src/proxy.ts` has already sent a signed-out visitor to
-`/sign-in` (`nextjs/code-placement.md`). An API app's `initCatalystScopes([...])` turns a User
-failure into a 401 (`node-api/express-app.md`). An Admin failure throws, and an API app
-answers it with a 500.
+attached or logged. An API app's `initCatalystScopes([...])` turns a User failure into a
+401 before the handler runs (`node-api/express-app.md`), which the web app answers by sending
+the visitor to `/sign-in`. An Admin failure throws, and an API app answers it with a 500.
 
 **Never hold an app at module scope** or store it on a handle. It is the one object here
 that carries a caller's credentials, so one kept past its request serves another user's
@@ -323,7 +321,7 @@ does not "optimise" a call that is load-bearing.
 wrapper.** Never reach past it - not to the SDK, not to `CatalystSession.app`, not with
 a one-off client built at the call site. The ESLint boundary stops the import, but the
 rule is about intent: the point of `packages/catalyst-node/src/` is that one directory answers
-what this repo asks of Catalyst, and a capability used from a page or a route is invisible
+what this repo asks of Catalyst, and a capability used from a route or a job is invisible
 there.
 
 So `listObject` on `Bucket`, `getPagedRows` on `Table`, `submitOneTimeCron` on `Job` -
@@ -336,7 +334,7 @@ async copyObject(sourceKey: string, targetKey: string): Promise<void> {
   ...
 }
 
-// apps/web/src/invoice/invoices.ts
+// apps/server/src/invoice/invoices.ts
 await invoiceBucket.runIn(CatalystScope.User).copyObject(draftKey, finalKey);
 ```
 

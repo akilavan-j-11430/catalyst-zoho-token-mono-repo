@@ -29,9 +29,8 @@ packages/http-client/
 - Test tooling - `vitest`, `@vitest/*`, `supertest`, `@repo/testing` - may be imported only
   from `test/`, `vitest.config.ts` / `.mts`, and `@repo/testing`'s own `src/` (which is test
   tooling). ESLint rejects a static import of it in `src/`, in every TypeScript extension,
-  where a bundler would ship it - `apps/web` applies the same ban through `webImportBan`,
-  since its config is built on Next's. A dynamic `import("vitest")` is not checked, nor is a
-  dynamic import of a banned SDK; do not write one.
+  where a bundler would ship it, `apps/web` included. A dynamic `import("vitest")` is not
+  checked, nor is a dynamic import of a banned SDK; do not write one.
 - `@/` resolves to the workspace's `src/`, so a test imports the code under test exactly as
   the code imports itself.
 - `tsconfig.json` covers the tests, so `pnpm typecheck` checks them and the editor resolves
@@ -72,8 +71,8 @@ transforms TypeScript itself and nothing else imports the package, so a build wo
 files nobody reads.
 
 A fake moves into it when its second workspace needs it. Until then it lives in that
-workspace's `test/`. `catalystAuth` is here because an API app's tests fake `zcAuth.init`
-too (`node-api/express-app.md`); today only `catalyst-node` imports it.
+workspace's `test/`. `catalystAuth` is here because `catalyst-node` and `apps/server` both
+fake `zcAuth.init` with it.
 
 ## Reset is automatic
 
@@ -104,13 +103,13 @@ No test reaches Catalyst. What gets faked depends on what is under test:
 | `CatalystSession` itself | `zcAuth.init` | `catalyst-session.test.ts` |
 | A repository in `@repo/repositories` | the wrappers' `runIn`, spied on the handle and on `Zcql`, so each test sees the scope a method chose and the statement it sent | `zoho-connection-repository.test.ts` |
 | A service built on repositories, handles and other services | each of them, mocked by the specifier it imports | `zoho-connection.test.ts` mocks `ZohoConnectionRepository`, `zohoConnectionCache`, `ZohoAccounts` and `UserManagement` |
-| A route in an API app | our wrapper (`@repo/catalyst-node/...`), and `zcAuth.init` | `node-api/express-app.md` |
+| A route in an API app | our wrapper (`@repo/catalyst-node/...`) or the app's own service, and `zcAuth.init` | `apps/server`'s `app.test.ts` mocks `@repo/catalyst-node/user-management`; `zoho-connection.test.ts` there mocks `@/zoho-connections` |
 
 `ZohoConnection` keeps its token caches and grant locks at module level, so they outlive a
-test. `zoho-connection.test.ts` gives every test a reference id of its own instead of
-resetting them.
+test. `packages/zoho-token`'s `zoho-connection.test.ts` gives every test a reference id of its
+own instead of resetting them.
 
-`zcAuth.init` is faked for every test in `@repo/catalyst-node`, and in an API app, each by its
+`zcAuth.init` is faked for every test in `@repo/catalyst-node` and in `apps/server`, each by its
 own `test/setup.ts` (named in `setupFiles` in its `vitest.config`), because no test
 request carries the headers `catalyst serve` injects. The setup spreads the real
 `@zcatalyst/auth` module and swaps only `zcAuth`, so its other exports stay real. Control the
@@ -149,7 +148,8 @@ stand-in app for each. See `queryAsUser` in `zcql.test.ts`.
 ## Integration tests
 
 - An API app drives its Express app from `src/app.ts` through Supertest -
-  `request(app).post(path).send(body)` - with no port to manage.
+  `request(app).post(path).send(body)` - with no port to manage, as
+  `apps/server/test/integration/app.test.ts` does.
 - A test of an outbound client stands up a fake upstream with `node:http` on port 0. That is
   the one import `test/integration/` may use that the rest of the repo may not.
 - An integration test checks the whole response: status and the full body, not a fragment.

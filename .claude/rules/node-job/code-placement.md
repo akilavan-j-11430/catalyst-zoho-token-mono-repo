@@ -53,6 +53,6 @@ export class ReminderJob {
 | When | Move it to |
 |---|---|
 | a second job in this function needs the same work | `src/<area>/<areas>.ts` - class `Reminders` - called by both jobs |
-| a route, a Server Action or another function needs it | a package, `packages/<area>` (`@repo/reminders`), that both import. Nothing imports from an app |
+| a route in `apps/server` or another function needs it | a package, `packages/<area>` (`@repo/reminders`), that both import. Nothing imports from an app |
 
 An area follows "An area" in `node-api/code-placement.md`.

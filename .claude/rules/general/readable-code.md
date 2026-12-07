@@ -6,7 +6,7 @@ does the job.
 ## camelCase only
 
 Every identifier and every key this repo defines is camelCase - `emailId`, `nextPageToken`,
-`createdTime`. That includes the JSON a `route.ts` or an API app sends.
+`createdTime`. That includes the JSON `apps/server` or any other API app sends.
 
 When something outside the repo answers in another case - Catalyst's `email_id`, a vendor's
 `Next-Page-Token`, a table's `CREATEDTIME` - convert it to camelCase at the first point it
@@ -36,10 +36,11 @@ function toRegisteredUser(details: RegisteredUserDetails): RegisteredUser {
   vendor-cased: `case-conversion`'s `camel-case.test.ts`, `env`'s `define-env.test.ts`,
   `catalyst-node`'s `user-management.test.ts`, `table.test.ts` and `job.test.ts`, `logger`'s
   `catalyst-log-output.test.ts`, and `repositories`' `zoho-connection-repository.test.ts`. A
-  fake Zoho response is written as a JSON string, so it needs none. `apps/web` builds on Next's config instead and leaves
-  `src/catalyst/` and `src/env.ts` out of the rule's `files` with `ignores`, along with the
-  vendored shadcn primitives in `src/components/ui/`. A key that needs quotes
-  (`"content-type"`, `"--width"`) is a wire string and is never checked. Add a file to the
+  fake Zoho response is written as a JSON string, so it needs none. `apps/web` exempts
+  `src/catalyst/`, its Catalyst web SDK seam, and the vendored shadcn primitives in
+  `src/components/ui/`; `apps/server` exempts `src/env.ts`, whose keys are environment
+  variable names. A key that needs quotes (`"content-type"`, `"--width"`) is a wire string
+  and is never checked. Add a file to the
   exemption only when it is a seam, or a test whose input is the vendor's casing - the
   converter's fixtures, an environment variable name - and then name the one file, never a
   folder.

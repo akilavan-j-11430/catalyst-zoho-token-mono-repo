@@ -15,7 +15,7 @@ the `add-aio-fn` skill. This file covers what differs from any other Express app
 
 ## When to use one
 
-Use it when an HTTP API should deploy and scale apart from the web app, and every request
+Use it when an HTTP API should deploy and scale apart from `apps/server`, and every request
 finishes inside 30 seconds. Use an AppSail when the work runs longer, holds a connection
 open, or must keep state in memory between requests (`node-api/code-placement.md`).
 
@@ -63,8 +63,8 @@ not handle both shapes in the app's routes.
 - **Security Rules start at `optional`**, so the function URL is public. Each route guards
   itself: `initCatalystScopes([CatalystScope.User])` answers 401 to a caller without a
   valid token. Admin scope proves nothing about the caller.
-- **When the web app calls it**, it does so from its server code through `HttpClient`, as
-  for an AppSail - "When the web app calls it" in `.claude/skills/deployable-steps.md`.
+- **When the web app needs it**, `apps/server` calls it from a route through `HttpClient`,
+  as for an AppSail - "When the web app calls it" in `.claude/skills/deployable-steps.md`.
 - Never set a CORS header in the app. Catalyst injects one, and a second copy makes the
   browser reject both.
 

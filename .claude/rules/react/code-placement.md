@@ -1,120 +1,68 @@
 ---
 paths:
   - "apps/web/**"
-  - "apps/*/next.config.ts"
-  - "apps/*/src/app/**"
-  - "apps/*/src/components/**"
 ---
 
 # Where code goes in apps/web
 
-Next.js runs code in two places - the server (Server Components, Server Actions, route
-handlers) and the browser - and this rule says where each piece of server-side work starts
-and when it moves. Code starts as small as it can and moves only when a real caller asks
-for it, the same rule as "a file earns its existence from a second caller" in the root
-`CLAUDE.md`.
+`apps/web` is a React app that runs only in the browser. It has no server code: every read
+and write is a call to `apps/server` under `/api`, on the page's own origin. This rule says
+where each piece starts and when it moves. Code starts as small as it can and moves only
+when a real caller asks for it, the same rule as "a file earns its existence from a second
+caller" in the root `CLAUDE.md`.
 
-A page reads in its Server Component, a form writes through a Server Action, and a
-`route.ts` serves what the app's own browser cannot get from either. This rule is for every
-one of them. A caller outside the app - a mobile app, a webhook, another service - is served
-by an API app instead, with its own Express middleware (`node-api/code-placement.md`).
-
-## Built, and not yet
-
-Built: `src/execution-context.ts` (`withCatalystPage`, `withCatalystFn`, below), the
-`server-only` package, and the server packages as dependencies of `apps/web` - which
-`scripts/bundle.mjs` vendors along with their own third-party dependencies (`CLAUDE.md`,
-"Deployment").
-
-Not built yet: an ESLint rule that stops a client component importing a server file or a
-Node-only package. Until it exists, `import "server-only"` at the top of every server file is
-the guard - a client component that reaches one fails `next build`.
-
-Still unproven, and checked on the first Slate deploy: whether Slate's Next.js server
-receives the `x-zc-*` credential headers, a signed-in user's included. Locally
-`catalyst serve` sends them.
+What the server does behind each call - the route, its scopes, the repository it calls - is
+`node-api/code-placement.md`. A caller outside the web app - a mobile app, a webhook, another
+service - is served by a route in `apps/server` or by an API app of its own, agreed with the
+user.
 
 ## Where it starts
 
 | You need | It starts in |
 |---|---|
-| a page that shows data | the page's Server Component, wrapped in `withCatalystPage`, reading during render - no API call, no client loading state for it |
-| a form that changes data | a Server Action - a `"use server"` file beside its page, wrapped in `withCatalystFn`: `app/(auth)/sign-up/register-user.ts` |
-| an endpoint the app's own browser calls - a streamed file, a polled read | `app/api/.../route.ts`, its handler written in the `GET` / `POST` export and wrapped in `withCatalystFn`, which passes on Next's `{ params }` |
-| data | a repository in `@repo/repositories`, or a bucket, cache or job handle from `@repo/catalyst-node/resources` - each reads the request's app from the execution context. List every scope they read: a repository method's own (`general/repositories.md`), and Admin for a cache or job handle, which are admin-only. Never a table handle, ZCQL or an SDK call in `apps/web` |
+| a page that shows data | the page component, reading with `useSuspenseQuery` over a `ServerApi` method. The nearest layout's `Suspense` shows `Loader` while it waits |
+| a form that changes data | the form component, writing with `useMutation` over a `ServerApi` method - `sign-up-form.tsx` (`forms.md`) |
+| a new read or write | a route in `apps/server` (`node-api/code-placement.md`), its segment on `ServerPath` (`@repo/routing/server-path`), and a method on `ServerApi` that calls it |
+| a page | a component in `src/pages/`, a `WebPath` entry, and a route in `src/router.tsx` under the layout that decides who may see it |
 
-A Server Action and a route handler are both plain async functions - no wrapper of our own
-besides `withCatalystFn`. Use an action for a write from our own pages, and a route
-handler only for a parallel or polled read or a streamed file. `withCatalystFn` throws
-when a scope cannot be set, which suits the app's own pages; a caller outside the app needs
-a 401, which an API app's `initCatalystScopes` answers.
+`src/api/server-api.ts` is the one seam to the server. `ServerApi` holds the one
+`HttpClient`, knows every path and the `{ status, data }` envelope, and hands callers domain
+types from `@repo/types`. Nothing else in `src/` calls the server: ESLint bans `fetch`, and
+the client is built in no other file.
 
-A path the app writes - a redirect, a link, a sign-out target - is a `WebPath` constant from
-`src/web-path.ts`, never a string literal (`general/routing.md`, "A Next.js app").
+```ts
+// src/api/server-api.ts
+static async currentUser(): Promise<CurrentUser> {
+  const { body } = await ServerApi.client.get(ServerPath.Me);
+  return (await body.json<RecordResponse<CurrentUser>>()).data;
+}
 
-## The execution context
-
-Each entry point starts one execution context, so its log lines share one Execution ID and
-the Catalyst wrappers find the request's apps on it. Next.js has no middleware chain to do
-that, so `src/execution-context.ts` wraps each entry point instead:
-
-| Entry point | Wrapper |
-|---|---|
-| a page | `withCatalystPage(scopes, page)` |
-| a Server Action, a route handler | `withCatalystFn(scopes, call)` |
-
-Both start the context, set the app for each listed scope from Next's request headers with
-`CatalystSession.setApp`, in order, then run the function inside it. A scope that cannot be
-set - User, with no signed-in user - throws `SCOPE_UNAVAILABLE` before the function runs, and
-the wrappers decide nothing more: `src/proxy.ts` has already sent a signed-out visitor to
-`/sign-in`, so a failure here is a real error and shows the error page. Every
-`@repo/catalyst-node` wrapper reads its app with `CatalystSession.app(scope)`, so nothing
-passes a session along.
-
-**Only the page's own body runs inside the context.** React renders the components a page
-returns later, outside it, so a component below the page cannot read Catalyst. The page
-reads, and passes what it read down as props.
-
-```tsx
-// app/(app)/page.tsx
-export default withCatalystPage([CatalystScope.User], async function HomePage() {
-  const user = await UserManagement.currentUser();
-  return <SignedInAccount user={user} />;
+// src/pages/home-page.tsx
+const { data: user } = useSuspenseQuery({
+  queryKey: ["me"],
+  queryFn: () => ServerApi.currentUser(),
 });
 ```
 
-```ts
-// app/(auth)/sign-up/register-user.ts
-"use server";
+A path the app writes - a `<Navigate>`, a `<Link>`, a sign-out target - is a `WebPath`
+constant from `@repo/routing/web-path`, never a string literal (`general/routing.md`).
 
-export const registerUser = withCatalystFn(
-  [CatalystScope.Admin],
-  async (input: unknown): Promise<RegisterResult> => {
-    try {
-      const user: NewUser = InputValidation.parse(newUserSchema, input);
-      const registered = await UserManagement.register({
-        user,
-        redirectUrl: await RequestUrl.absolute(WebPath.Home),   // this app's origin, from the request
-      });
-      return { ok: true, registered };
-    } catch (error) {
-      if (error instanceof InvalidInputError) {
-        return { ok: false, field: error.field, problem: error.problem };
-      }
-      throw error;
-    }
-  },
-);
-```
+## Who may see a page
 
-`src/proxy.ts` turns a signed-out visitor away with the cheap `RequestSession.isSignedIn`
-check before anything renders - never a layout, which neither re-runs on a client-side
-navigation nor stops its page from rendering. It only redirects; each page and action names
-its own scopes as well, and that is what protects the data.
+Two layouts in `src/router.tsx` hold every page, and each reads `useSession()`
+(`src/api/use-session.ts`), which asks `GET /api/session` once per page load:
 
-`@repo/logger` gets `CatalystLogOutput` in `src/server-logging.ts`, which `execution-context.ts`
-and `instrumentation.ts` each import - `general/logging.md` says why both. An error nothing
-catches is logged by `instrumentation.ts` and shown by `app/error.tsx` (`errors.md`).
+| Layout | Holds | Sends away |
+|---|---|---|
+| `AppLayout` | every page that needs a signed-in user | a signed-out visitor, to `WebPath.SignIn` |
+| `AuthLayout` | `/sign-in` and `/sign-up` | a signed-in user, to `WebPath.Home` |
+
+A new page goes under one of them. This is display only - the session is a header the
+server reads, with no Catalyst call - so it protects no data. Each server route names the
+scopes it reads, and a User route answers a signed-out caller with a 401.
+
+The session never goes stale while the app is open: signing in and signing out both end in a
+full page load, which reads it again.
 
 ## When it moves
 
@@ -122,69 +70,37 @@ Each move is made when its trigger happens, never in advance:
 
 | When | Move it to |
 |---|---|
-| a second place in the app needs the same operation, or the same access check | `src/<area>/<areas>.ts` - `src/account/accounts.ts`, class `Accounts` - and both callers use it |
-| a second form or endpoint needs the same input rules | `src/<area>/<area>-validation.ts` |
+| a second component needs the same query - its key and its call | a hook beside `ServerApi`, `src/api/use-<thing>.ts`, as `use-session.ts` is |
+| a second form needs the same input rules | `src/<area>/<area>-validation.ts` |
 | a second area needs a component | the root `src/components/` |
-| another deployable needs the operation - a job, a Signal function, an AppSail | a package, `packages/<area>` (`@repo/accounts`), that the web app and the deployable both import. Nothing imports from an app |
-| an area file passes ~300 lines, or holds groups that have nothing to do with each other | one file per group - `account-members.ts`, `account-billing.ts` - and a subfolder per group (`account/members/`) once a group itself grows |
+| an area's screens grow past a page or two | `src/<area>/` with its own `components/` |
 
 ## An area
 
 ```
 src/account/
-  accounts.ts             Accounts - what the app does with accounts, on the server
-  account-validation.ts   the input schemas, shared by the form and the server
+  account-validation.ts   the form rules two account forms share
   components/             the account screens
 ```
 
 - **Named after the business.** `account/`, `invoice/`, `patient/` - straight under `src/`,
   with no `features/` or `domains/` folder around them.
-- **No pattern or framework words in a name.** `Accounts`, not `AccountService`;
-  `account-validation.ts`, not `-schema.ts`; no `-controller`, no `-actions`.
-- **An area uses another only through its `<areas>.ts`** - never its components or its
-  Server Actions. An operation that belongs to two areas lives in the one that owns the
-  data it changes.
-
-## A Server Action
-
-Every exported function of a `"use server"` file is a public POST endpoint - Next gives it
-a hidden id and the browser calls it with a POST - so anyone can call it, not only your
-form.
-
-- **It checks its input** with `InputValidation.parse` and returns an `InvalidInputError` as
-  `{ ok: false, field, problem }`. It returns its errors rather than throwing them: Next
-  shows the browser only a digest of a thrown error. Any other error is thrown, and Next
-  logs it and shows the error page.
-- **It names the scopes it reads in `withCatalystFn`.** A wrapper finds only the apps its
-  entry point set, so a forgotten scope means no data access rather than open access. Admin
-  proves nothing about the caller: `registerUser` takes it because a person signing up has no
-  account yet.
-- The form keeps its own client-side rules (`forms.md`). They are for the person typing; the
-  action's schema is the one that decides.
-
-## A route handler
-
-`route.ts` holds its own handler - no separate controller file, since the handler has one
-caller. A handler checks its input, makes one call to its area and returns the result. It
-does nothing else; anything more is business logic and belongs in the area.
-
-## Validation
-
-Input is checked with a zod schema through `InputValidation.parse`
-(`@repo/input-validation/input-validation`) - never a check per field. Validation is shape
-only: required, an email, a number in range. A rule about the business - "an account with
-members cannot be deleted" - is not validation; the area throws it. A schema lives in the
-file that uses it until a second caller moves it to `<area>-validation.ts`.
+- **No pattern or framework words in a name.** `account-validation.ts`, not `-schema.ts`;
+  no `-service`, no `-controller`.
+- **An area uses another only through what it exports for that** - never another area's
+  components reached into directly.
+- **The rules a business follows live on the server.** An area here holds screens and the
+  rules for the person typing; "an account with members cannot be deleted" is decided by
+  the server route's area (`node-api/code-placement.md`).
 
 ## Boundaries that hold from the first file
 
-These do not wait for a second caller, because breaking one is a security problem, not a
-tidiness one:
+These do not wait for a second caller:
 
-- **Server and browser code never mix.** Every file that runs only on the server imports
-  `server-only`, so a client component that reaches one fails the build.
-- **No credential leaves the server.** Never log, return or pass to a client component a
-  request header or a failed Catalyst init error - both carry the `x-zc-*` credential
-  tokens.
-- **One execution context per entry point,** as above - and nothing below an entry point
-  starts another, or its lines lose the entry point's id.
+- **Nothing here is trusted.** Every check in the browser can be skipped, so the server
+  checks every input again with its own schema, and every route names its scopes.
+- **No secret reaches the browser.** The app reads no environment variable, and a `VITE_*`
+  key would be inlined into the public bundle at build.
+- **Catalyst only through `src/catalyst/`.** `AuthClient` is the one file that reaches the
+  Catalyst web SDK - showing the sign-in form and signing out - and ESLint allows the SDK
+  nowhere else. Who is signed in is asked of the server, never of the SDK.
